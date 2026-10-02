@@ -19,4 +19,4 @@ From `avans-college`:
 
 The explicit task form is `./kotlin task :auth-demo:buildImage@ktor-plugin`. `buildImage` writes `build/tasks/_auth-demo_buildImage@ktor-plugin/jib-image.tar` with this wrapper. That is this task's output, not a promised stable compiler artifact directory.
 
-The app enables Ktor's task facade. Jib's standalone commands (`jib`, `jibDockerBuild`, `jibBuildTar`) require enabling `jib-plugin` on a consuming module. See [deployment](../examples/deployment/README.md) for Desktop credentials and Render runtime configuration.
+The app enables Ktor's task facade. Jib's standalone commands (`jib`, `jibDockerBuild`, `jibBuildTar`) require enabling `jib-plugin` on a consuming module. See [auth-demo: Docker Hub and Render](../auth-demo/README.md#docker-hub-and-render) for credentials and Render runtime configuration.

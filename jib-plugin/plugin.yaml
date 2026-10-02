@@ -17,6 +17,7 @@ tasks:
       containerizingMode: ${pluginSettings.containerizingMode}
       moduleName: ${module.name}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
+      moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
 
   jibDockerBuild:
@@ -36,6 +37,7 @@ tasks:
       containerizingMode: ${pluginSettings.containerizingMode}
       moduleName: ${module.name}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
+      moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
 
   jibBuildTar:
@@ -55,6 +57,7 @@ tasks:
       containerizingMode: ${pluginSettings.containerizingMode}
       moduleName: ${module.name}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
+      moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
 
 commands:

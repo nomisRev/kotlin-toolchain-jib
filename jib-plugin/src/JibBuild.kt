@@ -17,6 +17,7 @@ import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.Platform
 import com.google.cloud.tools.jib.api.buildplan.Port
 import com.google.cloud.tools.jib.frontend.CredentialRetrieverFactory
+import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -26,6 +27,7 @@ import java.util.jar.Attributes
 import java.util.jar.JarFile
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
+import kotlin.io.path.isExecutable
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
 import kotlin.io.path.writeText
@@ -37,7 +39,8 @@ import kotlin.io.path.writeText
 
 data class RegistryCredentials(
     val username: String? = null,
-    val password: String? = null,
+    /** Name of the host environment variable holding the password; read when the build runs. */
+    val passwordFromHost: String? = null,
     val credHelper: String? = null,
     val credHelperEnvironment: Map<String, String> = emptyMap(),
 )
@@ -83,6 +86,8 @@ data class ModuleOutputs(
 
 data class JibBuild(
     val module: ModuleOutputs,
+    /** The Java version the module targets (`settings.jvm.release`, else the JDK version). From 9, `java` reads the classpath from a file. */
+    val targetJavaVersion: Int,
     val from: JibImage,
     val to: JibImage,
     val tags: List<String> = emptyList(),
@@ -114,10 +119,12 @@ sealed interface JibTarget {
 /** Base image Jib uses when none is configured, matching the Java version the module targets. */
 fun defaultBaseImage(javaVersion: Int): String = "eclipse-temurin:$javaVersion-jre"
 
-/** Reads the `Main-Class` the Kotlin Toolchain wrote into the module JAR manifest. */
-fun mainClassOf(jar: Path): String = JarFile(jar.toFile()).use { file ->
+/**
+ * Reads the `Main-Class` the Kotlin Toolchain wrote into the module JAR manifest: `settings.jvm.mainClass`, or the class
+ * it detected from `main.kt`. `${module.settings.jvm.mainClass}` is `null` in the detected case, so the JAR is the only source.
+ */
+fun mainClassOf(jar: Path): String? = JarFile(jar.toFile()).use { file ->
     file.manifest?.mainAttributes?.getValue(Attributes.Name.MAIN_CLASS)
-        ?: error("No main class configured or detected in ${jar.fileName}; set 'container.mainClass'")
 }
 
 fun JibBuild.containerize(target: JibTarget): JibContainer {
@@ -143,18 +150,20 @@ fun JibBuild.containerize(target: JibTarget): JibContainer {
     return container
 }
 
-private fun JibBuild.containerBuilder(): JibContainerBuilder {
+internal fun JibBuild.containerBuilder(): JibContainerBuilder {
     val appRoot = AbsoluteUnixPath.get(container.appRoot)
     val filesModificationTime = parseFilesModificationTime(container.filesModificationTime)
-    val mainClass = container.mainClass ?: mainClassOf(module.jar)
+    if (container.entrypoint != null) warnIgnoredJavaSettings()
 
     // Layer like the Jib Gradle plugin: dependencies, snapshot dependencies, project dependencies, then the module.
-    val dependencies = module.runtimeClasspath.filter { it != module.jar && it.exists() }
+    val dependencies = runtimeDependencies()
     // Outputs of other modules live in the build directory next to the module JAR (`build/tasks/<task>/<jar>`).
     val buildDir = module.jar.parent.parent.parent
     val (projectDependencies, externalDependencies) = dependencies.partition { it.startsWith(buildDir) }
     val (snapshotDependencies, releaseDependencies) = externalDependencies.partition { "SNAPSHOT" in it.name }
 
+    // No addJvmFlags/setMainClass: the entrypoint is always set below, and without them
+    // JavaContainerBuilder leaves it empty instead of requiring a main class.
     val javaBuilder = JavaContainerBuilder.from(from.toRegistryImage())
         .setAppRoot(appRoot)
         .setModificationTimeProvider { _, _ -> filesModificationTime }
@@ -174,28 +183,14 @@ private fun JibBuild.containerBuilder(): JibContainerBuilder {
                 addClasses(module.classes) { module.classes.relativize(it) !in resourceFiles }
             }
         }
-        .addJvmFlags(container.jvmFlags)
-        .setMainClass(mainClass)
 
-    val classpath = buildList {
-        addAll(container.extraClasspath)
-        if (packaged) {
-            add("${appRoot.resolve("classpath")}/*")
-        } else {
-            if (module.resourceDirectories.any { it.isDirectory() }) add(appRoot.resolve("resources").toString())
-            add(appRoot.resolve("classes").toString())
-        }
-        if (container.expandClasspathDependencies) {
-            dependencies.forEach { add(appRoot.resolve("libs").resolve(it.name).toString()) }
-        } else if (dependencies.isNotEmpty()) {
-            add("${appRoot.resolve("libs")}/*")
-        }
-    }
+    val builder = javaBuilder.toContainerBuilder()
+    val classpath = javaClasspath(appRoot, builder.placementOf(dependencies))
+    val mainClass = mainClassOrNull()
 
-    return javaBuilder.toContainerBuilder().apply {
-        setEntrypoint(
-            container.entrypoint ?: (listOf("java") + container.jvmFlags + listOf("-cp", classpath.joinToString(":"), mainClass)),
-        )
+    return builder.apply {
+        setEntrypoint(container.entrypoint ?: javaEntrypoint(appRoot, classpath, mainClass))
+        addFileEntriesLayer(jvmArgFilesLayer(appRoot, classpath, mainClass, filesModificationTime))
         setProgramArguments(container.args)
         setEnvironment(container.environment)
         setExposedPorts(container.ports.flatMap(::parsePorts).toSet())
@@ -210,24 +205,129 @@ private fun JibBuild.containerBuilder(): JibContainerBuilder {
     }
 }
 
-private fun ExtraDirectory.toLayer(permissions: Map<String, String>, modificationTime: Instant): FileEntriesLayer {
+/**
+ * Runtime dependencies of the module, without its own JAR. Every entry must exist: an image without it fails at runtime.
+ * Unlike the Jib Gradle plugin, which silently drops missing files. The Toolchain lists only existing JARs, local modules included.
+ */
+private fun JibBuild.runtimeDependencies(): List<Path> {
+    val entries = module.runtimeClasspath.filter { it != module.jar }
+    val missing = entries.filterNot { it.exists() }
+    require(missing.isEmpty()) {
+        buildString {
+            appendLine("The runtime classpath of the module references files that do not exist:")
+            missing.forEach { appendLine("  - $it") }
+            append("The image would fail at runtime with missing classes. Rebuild with './kotlin build'; if this persists, report it as a Toolchain issue.")
+        }
+    }
+    return entries
+}
+
+/** `null` when there is none, which is fine for a custom entrypoint; only the default `java` entrypoint requires one. */
+private fun JibBuild.mainClassOrNull(): String? = container.mainClass ?: mainClassOf(module.jar)
+
+/** Like Jib: from Java 9, `-cp @<appRoot>/jib-classpath-file`, so the listed JARs keep their order without a long command line. */
+private fun JibBuild.javaEntrypoint(appRoot: AbsoluteUnixPath, classpath: List<String>, mainClass: String?): List<String> {
+    requireNotNull(mainClass) {
+        "No main class in ${module.jar.fileName}: set 'settings.jvm.mainClass' in module.yaml, or put the top-level `main` " +
+            "function in a file named main.kt in 'src' (the Kotlin Toolchain convention)"
+    }
+    val classpathArgument = if (targetJavaVersion >= 9) "@${appRoot.resolve(CLASSPATH_FILE)}" else classpath.joinToString(":")
+    return listOf("java") + container.jvmFlags + listOf("-cp", classpathArgument, mainClass)
+}
+
+private const val CLASSPATH_FILE = "jib-classpath-file"
+private const val MAIN_CLASS_FILE = "jib-main-class-file"
+
+/**
+ * Where each of [sources] ends up in the image, according to the layers Jib will write. Jib renames JARs that share a
+ * file name, so the classpath can't be derived from file names.
+ */
+private fun JibContainerBuilder.placementOf(sources: List<Path>): Map<Path, AbsoluteUnixPath> {
+    val bySource = toContainerBuildPlan().layers
+        .filterIsInstance<FileEntriesLayer>()
+        .flatMap { it.entries }
+        .associate { it.sourceFile to it.extractionPath }
+    // associateWith keeps the runtime classpath order, which decides which class wins on duplicates.
+    return sources.associateWith { source ->
+        bySource[source] ?: error("Bug: $source is on the runtime classpath but was not added to the image")
+    }
+}
+
+private fun JibBuild.javaClasspath(appRoot: AbsoluteUnixPath, dependencies: Map<Path, AbsoluteUnixPath>): List<String> = buildList {
+    addAll(container.extraClasspath)
+    if (packaged) {
+        add("${appRoot.resolve("classpath")}/*")
+    } else {
+        if (module.resourceDirectories.any { it.isDirectory() }) add(appRoot.resolve("resources").toString())
+        add(appRoot.resolve("classes").toString())
+    }
+    // Like Jib: list every JAR from Java 9 (it goes in a file, so length doesn't matter); `libs/*` has no defined order.
+    when {
+        dependencies.isEmpty() -> Unit
+        targetJavaVersion >= 9 || container.expandClasspathDependencies -> dependencies.values.forEach { add(it.toString()) }
+        else -> add("${appRoot.resolve("libs")}/*")
+    }
+}
+
+/**
+ * `<appRoot>/jib-classpath-file` and `<appRoot>/jib-main-class-file`, as the Jib Gradle and Maven plugins write them, so a
+ * custom entrypoint can run `java -cp @/app/jib-classpath-file @/app/jib-main-class-file`.
+ */
+private fun JibBuild.jvmArgFilesLayer(
+    appRoot: AbsoluteUnixPath,
+    classpath: List<String>,
+    mainClass: String?,
+    modificationTime: Instant,
+): FileEntriesLayer {
+    val dir = Files.createDirectories(workDir.resolve("jvm-arg-files"))
+    val builder = FileEntriesLayer.builder().setName("jvm arg files")
+    val classpathFile = dir.resolve(CLASSPATH_FILE).apply { writeText(classpath.joinToString(":")) }
+    builder.addEntry(classpathFile, appRoot.resolve(CLASSPATH_FILE), modificationTime)
+    val mainClassFile = dir.resolve(MAIN_CLASS_FILE)
+    if (mainClass != null) {
+        mainClassFile.writeText(mainClass)
+        builder.addEntry(mainClassFile, appRoot.resolve(MAIN_CLASS_FILE), modificationTime)
+    } else {
+        Files.deleteIfExists(mainClassFile)
+    }
+    return builder.build()
+}
+
+/** Only `jvmFlags` has no effect at all: the other Java settings still shape the JVM argument files. */
+private fun JibBuild.warnIgnoredJavaSettings() {
+    if (container.jvmFlags.isNotEmpty()) println("Warning: 'container.entrypoint' is set, so 'container.jvmFlags' is ignored")
+}
+
+/**
+ * Like Jib's `extraDirectoryLayerConfiguration`: every path below [ExtraDirectory.from] is an entry, directories included,
+ * so empty folders and directory permissions survive. `includes`/`excludes` test each path on its own (excluding a
+ * directory doesn't skip its contents; that takes a pattern ending in `**`). Permissions: an exact path wins, then the first matching glob.
+ */
+internal fun ExtraDirectory.toLayer(permissions: Map<String, String>, modificationTime: Instant): FileEntriesLayer {
+    require(from.isDirectory()) { "Extra directory '$from' does not exist or is not a directory" }
     val fileSystem = FileSystems.getDefault()
     val includeMatchers = includes.map { fileSystem.getPathMatcher("glob:$it") }
     val excludeMatchers = excludes.map { fileSystem.getPathMatcher("glob:$it") }
-    val permissionMatchers = permissions.map { (glob, octal) ->
-        fileSystem.getPathMatcher("glob:$glob") to FilePermissions.fromOctalString(octal)
-    }
+    val parsedPermissions = permissions.mapValues { (_, octal) -> FilePermissions.fromOctalString(octal) }
+    val permissionMatchers = parsedPermissions.map { (glob, filePermissions) -> fileSystem.getPathMatcher("glob:$glob") to filePermissions }
+    fun permissionsFor(target: AbsoluteUnixPath): FilePermissions? = parsedPermissions[target.toString()]
+        ?: permissionMatchers.firstOrNull { (matcher, _) -> matcher.matches(Path.of(target.toString())) }?.second
+
     val intoPath = AbsoluteUnixPath.get(into)
     val builder = FileEntriesLayer.builder().setName("extra files")
-    Files.walk(from).use { files ->
-        files.filter { it.isRegularFile() }.sorted().forEach { file ->
-            val relative = from.relativize(file)
+    Files.walk(from).use { paths ->
+        paths.filter { it != from }.sorted().forEach { path ->
+            val relative = from.relativize(path)
             val included = includeMatchers.isEmpty() || includeMatchers.any { it.matches(relative) }
             if (!included || excludeMatchers.any { it.matches(relative) }) return@forEach
+            if (Files.isSymbolicLink(path) && path.isDirectory()) {
+                // Like Jib: the walk doesn't follow the link, so the image gets an empty directory. Say so.
+                println("Warning: symlinked directory '$relative' in extra directory '$from' becomes an empty directory; its contents are not copied")
+            }
             val target = intoPath.resolve(relative)
-            val filePermissions = permissionMatchers.lastOrNull { (matcher, _) -> matcher.matches(Path.of(target.toString())) }
-                ?.second ?: FilePermissions.DEFAULT_FILE_PERMISSIONS
-            builder.addEntry(file, target, filePermissions, modificationTime)
+            val default = if (path.isDirectory()) FilePermissions.DEFAULT_FOLDER_PERMISSIONS else FilePermissions.DEFAULT_FILE_PERMISSIONS
+            // A file symlink is followed: the image gets the target's content.
+            builder.addEntry(path, target, permissionsFor(target) ?: default, modificationTime)
         }
     }
     return builder.build()
@@ -254,24 +354,60 @@ private fun parseCreationTime(value: String): Instant = when (value) {
 private fun JibImage.toRegistryImage(): RegistryImage {
     val imageReference = ImageReference.parse(reference)
     val registryImage = RegistryImage.named(imageReference)
-    val (username, password, credHelper, credHelperEnvironment) = credentials
-    val factory = CredentialRetrieverFactory.forImage(imageReference, ::log, credHelperEnvironment)
-    require(credHelper == null || username == null) {
-        "Only one of 'auth' and 'credHelper' may be configured for image $imageReference"
+    val factory = CredentialRetrieverFactory.forImage(imageReference, ::log, credentials.credHelperEnvironment)
+    when (val explicit = credentials.resolve(imageReference)) {
+        is ExplicitCredential.Known -> registryImage.addCredentialRetriever(factory.known(explicit.credential, "auth"))
+        is ExplicitCredential.Helper -> registryImage.addCredentialRetriever(factory.dockerCredentialHelper(explicit.executable))
+        null -> Unit
     }
-    if (username != null && password != null) {
-        registryImage.addCredentialRetriever(factory.known(Credential.from(username, password), "auth"))
-    }
-    if (credHelper != null) {
-        // Like the Jib plugins: a path or full name is used as is, a suffix such as `desktop` is expanded.
-        val helper = if ('/' in credHelper || credHelper.startsWith("docker-credential-")) credHelper else "docker-credential-$credHelper"
-        registryImage.addCredentialRetriever(factory.dockerCredentialHelper(helper))
-    }
-    registryImage.addCredentialRetriever(factory.dockerConfig())
+    registryImage.addCredentialRetriever(dockerConfigFile()?.let(factory::dockerConfig) ?: factory.dockerConfig())
     registryImage.addCredentialRetriever(factory.wellKnownCredentialHelpers())
     registryImage.addCredentialRetriever(factory.googleApplicationDefaultCredentials())
     return registryImage
 }
+
+/** A validated explicit credential source, or `null` to rely on Docker's own configuration. */
+internal sealed interface ExplicitCredential {
+    data class Known(val credential: Credential) : ExplicitCredential
+    data class Helper(val executable: String) : ExplicitCredential
+}
+
+internal fun RegistryCredentials.resolve(image: ImageReference, getenv: (String) -> String? = System::getenv): ExplicitCredential? {
+    require((username == null) == (passwordFromHost == null)) {
+        "Incomplete credentials for $image: set both 'username' and 'passwordFromHost', or neither to use `docker login` credentials"
+    }
+    require(credHelper == null || username == null) {
+        "Set either 'username'/'passwordFromHost' or 'credHelper' for $image, not both"
+    }
+    return when {
+        username != null -> {
+            val password = getenv(passwordFromHost!!)
+                ?: error("Host environment variable '$passwordFromHost' (password for $image) is not set")
+            ExplicitCredential.Known(Credential.from(username, password))
+        }
+        credHelper != null -> ExplicitCredential.Helper(credHelperExecutable(credHelper, image))
+        else -> null
+    }
+}
+
+/** Like the Jib plugins: a path or full name is used as is, a suffix such as `desktop` is expanded. Fails early if missing. */
+internal fun credHelperExecutable(helper: String, image: ImageReference): String {
+    val name = if ('/' in helper || helper.startsWith("docker-credential-")) helper else "docker-credential-$helper"
+    val found = if ('/' in name) Path.of(name).isExecutable() else onPath(name)
+    require(found) {
+        "Credential helper '$name' (for $image) was not found. Remove 'credHelper' to use the credentials from `docker login`, " +
+            "or install the helper."
+    }
+    return name
+}
+
+private fun onPath(executable: String): Boolean =
+    System.getenv("PATH").orEmpty().split(File.pathSeparator).any { dir ->
+        Path.of(dir, executable).isExecutable() || Path.of(dir, "$executable.exe").isExecutable()
+    }
+
+/** `$DOCKER_CONFIG/config.json` when set, as the Docker CLI does; otherwise Jib's default (`~/.docker/config.json`). */
+internal fun dockerConfigFile(getenv: (String) -> String? = System::getenv): Path? = getenv("DOCKER_CONFIG")?.takeIf { it.isNotBlank() }?.let { Path.of(it, "config.json") }
 
 private fun JibBuild.writeOutputs(container: JibContainer) {
     outputPaths.digest.also { Files.createDirectories(it.parent) }.writeText(container.digest.toString())

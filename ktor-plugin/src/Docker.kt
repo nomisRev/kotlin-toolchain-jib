@@ -66,7 +66,7 @@ fun publishImage(
     }
     val image = listOfNotNull(registry.hostname, registry.namespace, registry.project).joinToString("/")
     docker.toBuild(ModuleOutputs(runtimeClasspath.resolvedFiles, jar.artifact, classes.artifact, resources.sourceDirectories), moduleJdkVersion, moduleJavaRelease, outputDir)
-        .copy(to = JibImage(image, RegistryCredentials(registry.username, registry.password, registry.credHelper)))
+        .copy(to = JibImage(image, RegistryCredentials(registry.username, registry.passwordFromHost, registry.credHelper)))
         .containerize(JibTarget.Registry)
 }
 
@@ -82,24 +82,78 @@ fun runDocker(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
+    val environment = resolveRunEnvironment(docker.environment.run, docker.environment.host)
+
     docker.toBuild(ModuleOutputs(runtimeClasspath.resolvedFiles, jar.artifact, classes.artifact, resources.sourceDirectories), moduleJdkVersion, moduleJavaRelease, outputDir)
         .containerize(JibTarget.DockerDaemon())
 
-    val portMappings = docker.portMappings.map { "${it.outsideDocker}:${it.insideDocker ?: it.outsideDocker}/${it.protocol.name.lowercase()}" }
-        .ifEmpty { listOf("8080:8080/tcp") }
-    val command = buildList {
-        addAll(listOf("docker", "run", "--rm"))
-        portMappings.forEach { addAll(listOf("-p", it)) }
-        docker.environmentVariables.forEach { (name, value) -> addAll(listOf("-e", "$name=$value")) }
-        docker.hostEnvironmentVariables.forEach { addAll(listOf("-e", it)) }
-        add("${docker.localImageName}:${docker.imageTag}")
+    if (environment.missing.isNotEmpty()) {
+        println("Warning: not set on this machine, so not passed to the container: ${environment.missing.entries.joinToString { (container, host) -> "$host (for $container)" }}")
     }
-    println(command.joinToString(" "))
-    val exitCode = ProcessBuilder(command).inheritIO().start().waitFor()
+
+    val run = dockerRunCommand(
+        image = "${docker.localImageName}:${docker.imageTag}",
+        portMappings = docker.portMappings.map { "${it.outsideDocker}:${it.insideDocker ?: it.outsideDocker}/${it.protocol.name.lowercase()}" }
+            .ifEmpty { listOf("8080:8080/tcp") },
+        runEnvironment = environment.values,
+    )
+    println(run.command.joinToString(" ")) // safe: names only
+    val process = ProcessBuilder(run.command).inheritIO()
+    process.environment().putAll(run.environment)
+    val exitCode = process.start().waitFor()
     check(exitCode == 0) { "'docker run' exited with code $exitCode" }
 }
 
-private fun DockerSettings.toBuild(
+internal data class RunEnvironment(
+    /** Container name to value, ready for [dockerRunCommand]. */
+    val values: Map<String, String>,
+    /** Host entries whose host variable isn't set: container name to host name. Reported as a warning. */
+    val missing: Map<String, String>,
+)
+
+/** Resolves `docker.environment.run` and `.host` for `runDocker`. Fails if a name is in both; `image` entries are baked in already. */
+internal fun resolveRunEnvironment(
+    run: Map<String, String>,
+    host: Map<String, String>,
+    getenv: (String) -> String? = System::getenv,
+): RunEnvironment {
+    val inBoth = run.keys intersect host.keys
+    require(inBoth.isEmpty()) {
+        "${inBoth.joinToString()} set in both 'docker.environment.run' and 'docker.environment.host'; a container variable can come from only one of them"
+    }
+    val hostValues = host.mapValues { (_, hostName) -> getenv(hostName) }
+    return RunEnvironment(
+        values = run + hostValues.filterValues { it != null }.mapValues { it.value!! },
+        missing = host.filterKeys { hostValues[it] == null },
+    )
+}
+
+/** A `docker run` invocation whose arguments contain no environment values. */
+internal data class DockerRun(
+    val command: List<String>,
+    /** Values handed to the `docker` process environment, referenced by name in [command]. */
+    val environment: Map<String, String>,
+)
+
+/**
+ * `docker run -e NAME` without `=value` reads the value from the `docker` CLI's own environment,
+ * so values never show up in logs or `ps`. Variables baked into the image aren't repeated.
+ */
+internal fun dockerRunCommand(
+    image: String,
+    portMappings: List<String>,
+    runEnvironment: Map<String, String>,
+): DockerRun {
+    val command = buildList {
+        addAll(listOf("docker", "run", "--rm"))
+        portMappings.forEach { addAll(listOf("-p", it)) }
+        runEnvironment.keys.forEach { addAll(listOf("-e", it)) }
+        add(image)
+    }
+    return DockerRun(command, runEnvironment)
+}
+
+internal fun DockerSettings.toBuild(
     module: ModuleOutputs,
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
@@ -113,6 +167,7 @@ private fun DockerSettings.toBuild(
     }
     return JibBuild(
         module = module,
+        targetJavaVersion = targetJavaVersion,
         from = JibImage(customBaseImage ?: defaultBaseImage(imageJreVersion)),
         to = JibImage(localImageName),
         tags = listOf(imageTag),
@@ -121,7 +176,7 @@ private fun DockerSettings.toBuild(
                 ?: error("Invalid platform '$platform' in 'docker.platforms', expected '<os>/<architecture>' such as 'linux/arm64'")
             os to architecture
         },
-        container = JibContainerConfig(environment = environmentVariables),
+        container = JibContainerConfig(environment = environment.image),
         allowInsecureRegistries = allowInsecureRegistries,
         workDir = outputDir,
     )

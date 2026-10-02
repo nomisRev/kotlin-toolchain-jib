@@ -29,10 +29,11 @@ fun jib(
     containerizingMode: ContainerizingModeSetting,
     moduleName: String,
     moduleJdkVersion: Int,
+    moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
     JibSettingsValues(from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, moduleJavaRelease, outputDir)
         .containerize(JibTarget.Registry)
 }
 
@@ -54,10 +55,11 @@ fun jibDockerBuild(
     containerizingMode: ContainerizingModeSetting,
     moduleName: String,
     moduleJdkVersion: Int,
+    moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
     JibSettingsValues(from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, moduleJavaRelease, outputDir)
         .containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment))
 }
 
@@ -79,15 +81,16 @@ fun jibBuildTar(
     containerizingMode: ContainerizingModeSetting,
     moduleName: String,
     moduleJdkVersion: Int,
+    moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
     JibSettingsValues(from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, moduleJavaRelease, outputDir)
         .containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
 
 /** The settings a build needs; task actions receive them separately so `Path`s can be declared as inputs or outputs. */
-private class JibSettingsValues(
+internal class JibSettingsValues(
     val from: BaseImageSettings,
     val to: TargetImageSettings,
     val container: ContainerSettings,
@@ -97,7 +100,7 @@ private class JibSettingsValues(
     val containerizingMode: ContainerizingModeSetting,
 )
 
-private fun JibSettingsValues.toBuild(
+internal fun JibSettingsValues.toBuild(
     runtimeClasspath: Classpath,
     jar: CompilationArtifact,
     classes: CompilationArtifact,
@@ -105,6 +108,7 @@ private fun JibSettingsValues.toBuild(
     defaultExtraDirectory: Path,
     moduleName: String,
     moduleJdkVersion: Int,
+    moduleJavaRelease: Int?,
     outputDir: Path,
 ): JibBuild {
     val defaultOutputs = OutputPaths(outputDir)
@@ -115,6 +119,7 @@ private fun JibSettingsValues.toBuild(
             classes = classes.artifact,
             resourceDirectories = resources.sourceDirectories,
         ),
+        targetJavaVersion = moduleJavaRelease ?: moduleJdkVersion,
         from = JibImage(from.image ?: defaultBaseImage(moduleJdkVersion), credentials(from.auth, from.credHelper)),
         to = JibImage(to.image ?: moduleName, credentials(to.auth, to.credHelper)),
         tags = to.tags,
@@ -156,7 +161,7 @@ private fun JibSettingsValues.toBuild(
 
 private fun credentials(auth: AuthSettings?, credHelper: CredHelperSettings?) = RegistryCredentials(
     username = auth?.username,
-    password = auth?.password,
+    passwordFromHost = auth?.passwordFromHost,
     credHelper = credHelper?.helper,
     credHelperEnvironment = credHelper?.environment.orEmpty(),
 )

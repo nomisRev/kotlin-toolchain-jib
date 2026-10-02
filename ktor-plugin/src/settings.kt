@@ -50,13 +50,35 @@ interface DockerSettings {
     val portMappings: List<PortMappingSettings>
         get() = emptyList()
 
-    /** Environment variables set in the image and passed to `runDocker`. */
-    val environmentVariables: Map<String, String>
+    /** Environment variables of the container, grouped by where their value comes from. */
+    val environment: EnvironmentSettings
+}
+
+/**
+ * Every group maps a container variable name to a value; the group decides what the value means.
+ * A name may appear in [run] or [host], not both. [run] and [host] override [image] for `runDocker`.
+ */
+@Configurable
+interface EnvironmentSettings {
+    /**
+     * Baked into the image as `ENV` defaults, and so visible to anyone who can pull it. Never put secrets here.
+     *
+     * A server in a container must listen on `0.0.0.0`, not `localhost`. If your `application.yaml` reads the host
+     * from an environment variable (for example `host: "$HOST:localhost"`), set it here: `HOST: 0.0.0.0`.
+     */
+    val image: Map<String, String>
         get() = emptyMap()
 
-    /** Names of host environment variables forwarded to the container by `runDocker`. */
-    val hostEnvironmentVariables: List<String>
-        get() = emptyList()
+    /** Set only on the container started by `runDocker`, never stored in the image. Committed with `module.yaml`, so no secrets. */
+    val run: Map<String, String>
+        get() = emptyMap()
+
+    /**
+     * Container variable name to host variable name, forwarded by `runDocker`, e.g. `DB_PASSWORD: AVANS_DB_PASSWORD`.
+     * Use the same name on both sides to forward as is (`JWT_SECRET: JWT_SECRET`). The way to pass secrets.
+     */
+    val host: Map<String, String>
+        get() = emptyMap()
 }
 
 /**
@@ -68,10 +90,14 @@ interface ExternalRegistrySettings {
     val project: String
     val hostname: String?
     val namespace: String?
-    val username: String?
-    val password: String?
 
-    /** Docker Credential Helper to use instead of [username] and [password]. */
+    /** Prefer `docker login` (no settings needed). Otherwise set [username] plus [passwordFromHost]. */
+    val username: String?
+
+    /** Name of the host environment variable holding the password or access token, e.g. `GHCR_TOKEN`. Fails if unset. */
+    val passwordFromHost: String?
+
+    /** Docker Credential Helper to use instead of [username] and [passwordFromHost]. */
     val credHelper: String?
 }
 

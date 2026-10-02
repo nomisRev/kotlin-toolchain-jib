@@ -8,6 +8,7 @@ import java.nio.file.Path
  * Mirrors the `jib { }` extension of the Jib Gradle plugin.
  *
  * Gradle-only options (`skaffold`, `pluginExtensions`, `configurationName`) have no Kotlin Toolchain equivalent.
+ * `auth.password` is replaced by `auth.passwordFromHost`, which names a host environment variable instead of holding the secret.
  */
 @Configurable
 interface JibSettings {
@@ -70,10 +71,16 @@ interface TargetImageSettings {
     val credHelper: CredHelperSettings?
 }
 
+/** Prefer `docker login` (no settings needed): Jib reads the same credentials Docker uses. */
 @Configurable
 interface AuthSettings {
     val username: String
-    val password: String
+
+    /**
+     * Name of the host environment variable holding the password or access token, e.g. `GHCR_TOKEN`. Fails if unset.
+     * Unlike the Jib Gradle plugin there is no plaintext `password`, so a token never ends up in `module.yaml`.
+     */
+    val passwordFromHost: String
 }
 
 @Configurable
@@ -106,7 +113,11 @@ interface ContainerSettings {
     /** Program arguments (the image `CMD`). */
     val args: List<String>?
 
-    /** Replaces the default `java` entrypoint. `jvmFlags`, `mainClass` and classpath settings are then ignored. */
+    /**
+     * Replaces the default `java` entrypoint; `jvmFlags` is then ignored, with a warning. `mainClass` and the classpath
+     * settings still fill `/app/jib-main-class-file` and `/app/jib-classpath-file`, which the entrypoint can use:
+     * `[sh, -c, 'exec java $JAVA_OPTS -cp @/app/jib-classpath-file @/app/jib-main-class-file']`.
+     */
     val entrypoint: List<String>?
 
     /** Environment variables set in the image. */
@@ -117,7 +128,10 @@ interface ContainerSettings {
     val extraClasspath: List<String>
         get() = emptyList()
 
-    /** List every dependency JAR on the classpath instead of the `libs` directory wildcard. */
+    /**
+     * Java 8 only: list every dependency JAR on the classpath instead of the `libs` directory wildcard, which keeps the
+     * classpath order. From Java 9 the JARs are always listed, in `/app/jib-classpath-file`, so this has no effect (as in Jib).
+     */
     val expandClasspathDependencies: Boolean
         get() = false
 
@@ -162,18 +176,26 @@ interface ExtraDirectoriesSettings {
     val paths: List<ExtraDirectorySettings>
         get() = emptyList()
 
-    /** Octal file permissions by glob of the path in the image, e.g. `/app/run.sh: 755`. */
+    /**
+     * Octal permissions by path or glob in the image, e.g. `/app/run.sh: 755` or `/app/data: 777`. Applies to files and
+     * directories; an exact path wins, then the first matching glob (as in Jib). Defaults: files 644, directories 755.
+     */
     val permissions: Map<String, String>
         get() = emptyMap()
 }
 
 @Configurable
 interface ExtraDirectorySettings {
+    /** Directory whose contents are copied, including empty folders. File symlinks are copied as their target; a directory symlink becomes an empty directory (as in Jib), with a warning. */
     val from: Path
     val into: String
         get() = "/"
+
+    /** Globs relative to [from]; each file and directory is tested on its own. Parents of included files are created implicitly. */
     val includes: List<String>
         get() = emptyList()
+
+    /** Globs relative to [from]. Excluding a directory doesn't exclude its contents; add a pattern ending in `**` for a whole subtree. */
     val excludes: List<String>
         get() = emptyList()
 }

@@ -1,0 +1,125 @@
+package io.ktor.toolchain.jib
+
+import com.google.cloud.tools.jib.api.buildplan.ImageFormat
+import org.jetbrains.amper.plugins.Classpath
+import org.jetbrains.amper.plugins.CompilationArtifact
+import org.jetbrains.amper.plugins.Dependency
+import org.jetbrains.amper.plugins.ModuleSources
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The `jib` settings mapping onto [JibBuild]: defaults, credentials (0005) and the target Java version (0016). */
+class JibSettingsTest : TempDirTest() {
+    private val self = object : Dependency.Local {
+        override val modulePath: Path = tmp
+    }
+    private val runtimeClasspath = object : Classpath {
+        override val dependencies = emptyList<Dependency>()
+        override val resolvedFiles = listOf(tmp.resolve("app.jar"))
+    }
+    private val jar = artifact(tmp.resolve("app.jar"), CompilationArtifact.Kind.Jar)
+    private val classes = artifact(tmp.resolve("classes"), CompilationArtifact.Kind.Classes)
+    private val resources = object : ModuleSources {
+        override val from = self
+        override val sourceDirectories = emptyList<Path>()
+    }
+
+    private fun artifact(path: Path, kind: CompilationArtifact.Kind) = object : CompilationArtifact {
+        override val from = self
+        override val kind = kind
+        override val artifact = path
+    }
+
+    private fun values(
+        from: BaseImageSettings = baseImage(),
+        to: TargetImageSettings = targetImage(),
+        container: ContainerSettings = containerSettings(),
+        extraDirectories: ExtraDirectoriesSettings = object : ExtraDirectoriesSettings {},
+        containerizingMode: ContainerizingModeSetting = ContainerizingModeSetting.Exploded,
+    ) = JibSettingsValues(from, to, container, extraDirectories, outputPaths(), allowInsecureRegistries = false, containerizingMode)
+
+    private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null) =
+        toBuild(runtimeClasspath, jar, classes, resources, tmp.resolve("jib"), "auth-demo", moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
+
+    @Test
+    fun `defaults follow the module`() {
+        val build = values().build(moduleJdkVersion = 25)
+
+        assertEquals("eclipse-temurin:25-jre", build.from.reference)
+        assertEquals("auth-demo", build.to.reference)
+        assertEquals(25, build.targetJavaVersion)
+        assertEquals(tmp.resolve("out/jib-image.digest"), build.outputPaths.digest)
+        assertEquals(ImageFormat.Docker, build.container.format)
+        assertTrue(!build.packaged)
+    }
+
+    @Test
+    fun `release sets the target Java version`() {
+        assertEquals(21, values().build(moduleJdkVersion = 25, moduleJavaRelease = 21).targetJavaVersion)
+    }
+
+    @Test
+    fun `auth maps to a host variable name, never a password`() {
+        val auth = object : AuthSettings {
+            override val username = "me"
+            override val passwordFromHost = "GHCR_TOKEN"
+        }
+        val build = values(to = targetImage(image = "ghcr.io/me/app", auth = auth)).build()
+
+        assertEquals("ghcr.io/me/app", build.to.reference)
+        assertEquals(RegistryCredentials(username = "me", passwordFromHost = "GHCR_TOKEN"), build.to.credentials)
+        assertEquals(RegistryCredentials(), build.from.credentials)
+    }
+
+    @Test
+    fun `the module's jib directory is the default extra directory, only when it exists`() {
+        assertEquals(emptyList(), values().build().extraDirectories)
+
+        tmp.resolve("jib").createDirectories()
+        assertEquals(listOf(ExtraDirectory(tmp.resolve("jib"))), values().build().extraDirectories)
+    }
+
+    @Test
+    fun `container settings and packaged mode are passed through`() {
+        val build = values(
+            container = containerSettings(mainClass = "app.Main", entrypoint = listOf("sh")),
+            containerizingMode = ContainerizingModeSetting.Packaged,
+        ).build()
+
+        assertEquals("app.Main", build.container.mainClass)
+        assertEquals(listOf("sh"), build.container.entrypoint)
+        assertTrue(build.packaged)
+        assertNull(build.container.user)
+    }
+}
+
+private fun baseImage(image: String? = null) = object : BaseImageSettings {
+    override val image = image
+    override val auth: AuthSettings? = null
+    override val credHelper: CredHelperSettings? = null
+}
+
+private fun targetImage(image: String? = null, auth: AuthSettings? = null) = object : TargetImageSettings {
+    override val image = image
+    override val auth = auth
+    override val credHelper: CredHelperSettings? = null
+}
+
+private fun containerSettings(mainClass: String? = null, entrypoint: List<String>? = null) = object : ContainerSettings {
+    override val mainClass = mainClass
+    override val args: List<String>? = null
+    override val entrypoint = entrypoint
+    override val user: String? = null
+    override val workingDirectory: String? = null
+}
+
+private fun outputPaths() = object : OutputPathsSettings {
+    override val digest: Path? = null
+    override val imageId: Path? = null
+    override val imageJson: Path? = null
+    override val tar: Path? = null
+}

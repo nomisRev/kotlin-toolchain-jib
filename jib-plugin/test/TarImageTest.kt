@@ -1,0 +1,56 @@
+package io.ktor.toolchain.jib
+
+import java.nio.file.Files
+import kotlin.io.path.createDirectories
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * End to end, still offline: a real image tarball built onto `scratch`, read back with [ImageTar].
+ * Guards what the build plan alone can't show: Jib's renamed files, directory entries and modes in the actual layers.
+ */
+class TarImageTest : TempDirTest() {
+
+    @Test
+    fun `colliding JARs, argument files and extra directories land in the tar as planned`() {
+        val a = jar("a/common-1.0.jar", entries = mapOf("a/A.class" to ByteArray(3)))
+        val b = jar("b/common-1.0.jar", entries = mapOf("b/B.class" to ByteArray(40)))
+        val extra = tmp.resolve("extra").also {
+            it.resolve("data").createDirectories()
+            Files.createSymbolicLink(it.resolve("linked"), tmp.resolve("module").createDirectories())
+        }
+        val build = jibBuild(
+            dependencies = listOf(a, b),
+            extraDirectories = listOf(ExtraDirectory(extra, into = "/srv")),
+            permissions = mapOf("/srv/data" to "777"),
+        )
+
+        val tar = tmp.resolve("image.tar")
+        build.containerize(JibTarget.Tar(tar))
+        val image = ImageTar.read(tar)
+
+        assertContains(image.config, "\"Entrypoint\":[\"java\",\"-cp\",\"@/app/jib-classpath-file\",\"app.MainKt\"]")
+        val classpath = image.layerEntries.getValue("/app/jib-classpath-file").content.decodeToString().split(":")
+        val libs = classpath.filter { it.startsWith("/app/libs/") }
+        assertEquals(2, libs.toSet().size)
+        libs.forEach { assertTrue(it in image.layerEntries, "$it is on the classpath but not in the image") }
+
+        val data = image.layerEntries.getValue("/srv/data")
+        assertTrue(data.isDirectory)
+        assertEquals("777", data.mode.toString(8))
+        assertTrue(image.layerEntries.getValue("/srv/linked").isDirectory)
+        assertEquals(1, image.layerEntries.getValue("/app/jib-classpath-file").mtime)
+    }
+
+    @Test
+    fun `the same inputs produce the same image`() {
+        val dependency = jar("lib/dep.jar", entries = mapOf("d/D.class" to ByteArray(5)))
+        val first = tmp.resolve("first.tar").also { jibBuild(dependencies = listOf(dependency)).containerize(JibTarget.Tar(it)) }
+        val second = tmp.resolve("second.tar").also { jibBuild(dependencies = listOf(dependency)).containerize(JibTarget.Tar(it)) }
+
+        assertEquals(Files.readString(tmp.resolve("work/jib-image.digest")).length, 71) // sha256:<64 hex>
+        assertTrue(Files.mismatch(first, second) == -1L, "two builds from the same inputs differ")
+    }
+}

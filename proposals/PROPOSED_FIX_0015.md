@@ -108,10 +108,10 @@ internal fun resolveRunEnvironment(
 | 16 | config | conflicting explicit values (simple vs `jib` block) → "Conflicting …" | 0011 |
 | 17 | config | `KtorJibSettings` mirrors `JibSettings` (reflection over `@Configurable` interfaces, recursively, minus documented exclusions) | 0011 |
 | 18 | config | ktor `jib.container.jvmFlags` reach the entrypoint of a `buildImage` tar | 0011 |
-| 19 | defaults | `repositoryNameOf`, `resolveTag`, `parsePlatform`, `resolveRuntime` | 0012 |
-| 20 | defaults | RepoTags `["<module>:<version>"]` with no implicit `latest`; `additionalTags: [latest]` adds it | 0012 |
-| 21 | defaults | `portMappings: []` → no `-p`; unset → `port:port`; image exposes `port/tcp` | 0012 |
-| 22 | defaults | OCI title/version labels are set; user labels override them | 0012 |
+| 19 | defaults | `repositoryNameOf`, `generatedReference`, `requireValidTag`, `parsePlatform` | 0012 |
+| 20 | defaults | jib: no `to.image` → RepoTags `["<module>:<version>"]`, no `latest`; ktor: `["<module>:<imageTag>", "<module>:latest"]`, `tags: []` drops `latest` | 0012 |
+| 21 | defaults | `portMappings: []` → no `-p`; unset → `8080:8080/tcp` | 0012 |
+| 22 | defaults | `jib` without `to.image` fails before network access | 0012 |
 | 23 | reporting | the summary contains the image, tar path and `docker load` hint, and no environment values | 0013 |
 
 Example, test 10:

@@ -2,7 +2,7 @@
 
 **Priority:** P2 (UX)
 **Touches:** `plugins/jib-plugin/src/JibBuild.kt`, new `plugins/jib-plugin/src/Report.kt`, both `plugin.yaml`s, `plugins/ktor-plugin/src/Docker.kt`, `plugins/README.md`
-**Depends on:** 0011 and 0012 (it reports the resolved spec and reference), 0004 (redaction rules)
+**Depends on:** 0012 (it reports the resolved reference; with 0011 postponed, the summary is built from `JibBuild`), 0004 (redaction rules)
 **Unblocks:** 0014 (shares the cache-location change)
 
 ## Problems

@@ -1,4 +1,5 @@
 # Mirrors the Ktor Gradle plugin Docker tasks. Run with `./kotlin do <command>` or `./kotlin task :<module>:<task>@ktor-plugin`.
+# `docker` has the same keys as the jib-plugin settings; each block is passed separately so `Path`s can be inputs or outputs.
 tasks:
   buildImage:
     action: !io.ktor.toolchain.buildImage
@@ -6,7 +7,17 @@ tasks:
       jar: ${module.jar}
       classes: ${module.classes}
       resources: ${module.resources}
-      docker: ${pluginSettings.docker}
+      extraDirectory: ${module.rootDir}/jib
+      jreVersion: ${pluginSettings.docker.jreVersion}
+      from: ${pluginSettings.docker.from}
+      to: ${pluginSettings.docker.to}
+      container: ${pluginSettings.docker.container}
+      extraDirectories: ${pluginSettings.docker.extraDirectories}
+      outputPaths: ${pluginSettings.docker.outputPaths}
+      allowInsecureRegistries: ${pluginSettings.docker.allowInsecureRegistries}
+      containerizingMode: ${pluginSettings.docker.containerizingMode}
+      moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
@@ -17,7 +28,18 @@ tasks:
       jar: ${module.jar}
       classes: ${module.classes}
       resources: ${module.resources}
-      docker: ${pluginSettings.docker}
+      extraDirectory: ${module.rootDir}/jib
+      jreVersion: ${pluginSettings.docker.jreVersion}
+      from: ${pluginSettings.docker.from}
+      to: ${pluginSettings.docker.to}
+      container: ${pluginSettings.docker.container}
+      extraDirectories: ${pluginSettings.docker.extraDirectories}
+      dockerClient: ${pluginSettings.docker.dockerClient}
+      outputPaths: ${pluginSettings.docker.outputPaths}
+      allowInsecureRegistries: ${pluginSettings.docker.allowInsecureRegistries}
+      containerizingMode: ${pluginSettings.docker.containerizingMode}
+      moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
@@ -28,7 +50,17 @@ tasks:
       jar: ${module.jar}
       classes: ${module.classes}
       resources: ${module.resources}
-      docker: ${pluginSettings.docker}
+      extraDirectory: ${module.rootDir}/jib
+      jreVersion: ${pluginSettings.docker.jreVersion}
+      from: ${pluginSettings.docker.from}
+      to: ${pluginSettings.docker.to}
+      container: ${pluginSettings.docker.container}
+      extraDirectories: ${pluginSettings.docker.extraDirectories}
+      outputPaths: ${pluginSettings.docker.outputPaths}
+      allowInsecureRegistries: ${pluginSettings.docker.allowInsecureRegistries}
+      containerizingMode: ${pluginSettings.docker.containerizingMode}
+      moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
@@ -39,7 +71,19 @@ tasks:
       jar: ${module.jar}
       classes: ${module.classes}
       resources: ${module.resources}
-      docker: ${pluginSettings.docker}
+      extraDirectory: ${module.rootDir}/jib
+      jreVersion: ${pluginSettings.docker.jreVersion}
+      from: ${pluginSettings.docker.from}
+      to: ${pluginSettings.docker.to}
+      container: ${pluginSettings.docker.container}
+      extraDirectories: ${pluginSettings.docker.extraDirectories}
+      dockerClient: ${pluginSettings.docker.dockerClient}
+      outputPaths: ${pluginSettings.docker.outputPaths}
+      allowInsecureRegistries: ${pluginSettings.docker.allowInsecureRegistries}
+      containerizingMode: ${pluginSettings.docker.containerizingMode}
+      run: ${pluginSettings.docker.run}
+      moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}

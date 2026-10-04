@@ -2,7 +2,7 @@
 
 **Priority:** P2 (UX)
 **Touches:** `plugins/jib-plugin/src/JibBuild.kt`, new `plugins/jib-plugin/src/Report.kt`, both `plugin.yaml`s, `plugins/ktor-plugin/src/Docker.kt`, `plugins/README.md`
-**Depends on:** 0011 and 0012 (it reports the resolved reference; the summary is built from `JibBuild`, which both plugins produce), 0004 (redaction rules)
+**Depends on:** 0011 and 0012 (done; the summary is built from `JibBuild`, which both plugins produce), 0004 (redaction rules)
 **Unblocks:** 0014 (shares the cache-location change)
 
 ## Problems
@@ -10,8 +10,8 @@
 1. **No result summary.** `./kotlin do buildImage` ends with `buildImage successful`. The tar is at `build/tasks/_auth-demo_buildImage@ktor-plugin/jib-image.tar`, a path users have to discover, and one with an `@` that needs quoting in some shells. `publishImage` doesn't print the pushed reference or digest, which is exactly what you paste into Render or a Kubernetes manifest.
 2. **No way to check the configuration without Docker or a registry.** Every task pulls the base image first.
 3. **`publishImageToLocalRegistry` sounds like a registry push.** It loads the image into the local Docker daemon.
-4. **The layer cache isn't shared.** Each task caches in its own `<taskOutputDir>/cache` (`JibBuild.kt:138`), so `buildImage`, `publishImageToLocalRegistry` and `publishImage` each rebuild the application layers from scratch.
-5. **Logging is plain `println`** (`JibBuild.kt:285`), so warnings and info look the same.
+4. **The layer cache isn't shared.** Each task caches in its own `<taskOutputDir>/cache` (`JibBuild.kt:145`), so `buildImage`, `publishImageToLocalRegistry` and `publishImage` each rebuild the application layers from scratch.
+5. **Logging is plain `println`** (`JibBuild.kt:421`), so warnings and info look the same.
 
 ## Proposed solution
 
@@ -84,7 +84,7 @@ commands:
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun imageConfig(/* same parameters as buildImage */) {
     val build = toBuild(/* same arguments as buildImage */)
-    build.summary(JibTarget.Tar(outputDir.resolve("jib-image.tar"))).printPlan()
+    build.summary(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar"))).printPlan()
     println("Tags       ${(listOf(build.to.reference) + build.tags).joinToString()}")
     println("Ports      ${build.container.ports.joinToString().ifEmpty { "none" }}")
     println("Env        ${build.container.environment.keys.joinToString().ifEmpty { "none" }}   (names only)")
@@ -120,7 +120,7 @@ data class JibBuild(
     /** Shared by all image tasks of the module, so switching between buildImage/loadImage/publishImage reuses layers. */
     val applicationCacheDir: Path = workDir.resolve("cache"),
 )
-// in resolve(): applicationCacheDir = workDir.parent.resolve("_${facts.name}_jib-cache")
+// in both plugins' toBuild: applicationCacheDir = outputDir.parent.resolve("_${moduleName}_jib-cache")
 ```
 
 `workDir.parent` is `build/tasks/` under the current layout (0010 explains the assumption). The cache sits outside any single task's `@Output` directory, so it doesn't count toward a task's outputs. That may also matter for 0014. Jib's cache is designed for repeated and concurrent builds: it writes entries to temporary files and moves them into place. Two image tasks of the same module running in parallel are still worth a quick test.
@@ -154,3 +154,15 @@ The earlier proposals already call `log.warn`. This gives that call a single imp
 - `./kotlin do buildImage`: the last lines print the relative tar path and a `docker load` command that works when pasted.
 - `./kotlin do buildImage && ./kotlin do loadImage`: the second build logs reused application layers (Jib reports cached layers). Compare its time with today's.
 - `./kotlin do loadImage` and `./kotlin do publishImageToLocalRegistry` behave identically.
+
+## What 0011 and 0012 change here (2026-10-04)
+
+- **The reference to report is `build.to.reference`.** It's already the resolved `<image>:<tag>`. Unlike Jib, the plugins don't log "Tagging image with generated image reference …", so the summary's `Image` line is where users see a generated name or a version tag. Mark it, e.g. `Image auth-demo:1.0.1 (module name, settings.publishing.version)`.
+- **The tarball path** is `outputPaths.tar` when set (ktor-plugin's `buildImage` now honours it too).
+- **The "Next" hint for the Docker daemon** differs per plugin:
+  - ktor-plugin knows `run.ports`, so print the real mapping, or point to `./kotlin do runDocker`.
+  - jib-plugin has no `run` block, so print `docker run --rm <reference>`.
+- **`runDocker --name`:** the image is now a full reference (`docker.io/vergauwensimon/avans-college-auth:1.0.1`), which isn't a valid container name. Use `repositoryNameOf(moduleName)`, i.e. `auth-demo`.
+- **`imageConfig` / `jibConfig`** take the same parameters as `buildImage` / `jibBuildTar`: 19 lines per task in `plugin.yaml` since 0011. They need no network, so they can skip `extraDirectories`' `@Input` only if the Toolchain allows an un-annotated `Path`-holding parameter, which it doesn't (verified for 0011). Copy the block as is.
+- **Redaction:** also never print `run.environment` or `run.environmentFromHost` values. Names only, as `runDocker` already does.
+- **The cache:** set `applicationCacheDir` in both `toBuild`s. `buildImage` is now skipped when nothing changed (see 0014), so a cache outside the task's `@Output` directory doesn't affect avoidance either way.

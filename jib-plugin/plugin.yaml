@@ -16,6 +16,7 @@ tasks:
       allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       containerizingMode: ${pluginSettings.containerizingMode}
       moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
@@ -36,6 +37,7 @@ tasks:
       allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       containerizingMode: ${pluginSettings.containerizingMode}
       moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
@@ -56,6 +58,7 @@ tasks:
       allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       containerizingMode: ${pluginSettings.containerizingMode}
       moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}

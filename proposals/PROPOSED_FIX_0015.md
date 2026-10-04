@@ -108,8 +108,8 @@ internal fun resolveRunEnvironment(
 | 16 | config | ktor `docker.from`/`to`/`container`/`extraDirectories` reach `JibBuild` field for field; `jreVersion` picks the default base and is checked against `jvm.release` | 0011 |
 | 17 | config | `publishImage` without `docker.to.image` fails before network access | 0011 |
 | 18 | config | ktor `docker.container.jvmFlags` reach the entrypoint of a `buildImage` tar | 0011 |
-| 19 | defaults | `repositoryNameOf`, `generatedReference`, `requireValidTag`, `parsePlatform` | 0012 |
-| 20 | defaults | both plugins: no `to.image` → RepoTags `["<module>:<version>"]` (or `:latest` without a version); tagless `to.image` → `:latest`; no implicit extra `latest` | 0012 |
+| 19 | defaults | `repositoryNameOf`, `targetReference`, `requirePushTarget` (`jib-plugin/test/DefaultsTest.kt`, done) | 0012 |
+| 20 | defaults | both plugins: no `to.image` → `<module>:<version>` (or `:latest`); untagged `to.image` → `:<version>` (or `:latest`); an explicit tag wins; no implicit extra `latest` (done) | 0012 |
 | 21 | defaults | `run.ports: []` → no `-p`; unset → `8080:8080`; `extraDirectories.paths: []` → no extra directories | 0011, 0012 |
 | 22 | defaults | `jib` without `to.image` fails before network access | 0012 |
 | 23 | reporting | the summary contains the image, tar path and `docker load` hint, and no environment values | 0013 |

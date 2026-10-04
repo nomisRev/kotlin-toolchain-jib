@@ -9,9 +9,8 @@ import org.jetbrains.amper.plugins.ModuleSources
 import org.jetbrains.amper.plugins.Output
 import org.jetbrains.amper.plugins.TaskAction
 import java.nio.file.Path
-import kotlin.io.path.isDirectory
 
-/** `jib`: builds the image and pushes it to `to.image`. Always runs, like `gradle jib`. */
+/** `jib`: builds the image and pushes it to `to.image`, which is required. Always runs, like `gradle jib`. */
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun jib(
     @Input runtimeClasspath: Classpath,
@@ -28,12 +27,14 @@ fun jib(
     allowInsecureRegistries: Boolean,
     containerizingMode: ContainerizingModeSetting,
     moduleName: String,
+    moduleVersion: String?,
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
+    requirePushTarget(to.image, moduleName, "to.image")
     JibSettingsValues(from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
         .containerize(JibTarget.Registry)
 }
 
@@ -54,12 +55,13 @@ fun jibDockerBuild(
     allowInsecureRegistries: Boolean,
     containerizingMode: ContainerizingModeSetting,
     moduleName: String,
+    moduleVersion: String?,
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
     JibSettingsValues(from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
         .containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment))
 }
 
@@ -80,12 +82,13 @@ fun jibBuildTar(
     allowInsecureRegistries: Boolean,
     containerizingMode: ContainerizingModeSetting,
     moduleName: String,
+    moduleVersion: String?,
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
     JibSettingsValues(from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
         .containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
 
@@ -107,6 +110,7 @@ internal fun JibSettingsValues.toBuild(
     resources: ModuleSources,
     defaultExtraDirectory: Path,
     moduleName: String,
+    moduleVersion: String?,
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
     outputDir: Path,
@@ -121,7 +125,7 @@ internal fun JibSettingsValues.toBuild(
         ),
         targetJavaVersion = moduleJavaRelease ?: moduleJdkVersion,
         from = JibImage(from.image ?: defaultBaseImage(moduleJdkVersion), credentials(from.auth, from.credHelper)),
-        to = JibImage(to.image ?: moduleName, credentials(to.auth, to.credHelper)),
+        to = JibImage(targetReference(to.image, moduleName, moduleVersion), credentials(to.auth, to.credHelper)),
         tags = to.tags,
         platforms = from.platforms.map { it.os to it.architecture },
         container = JibContainerConfig(
@@ -145,8 +149,10 @@ internal fun JibSettingsValues.toBuild(
             filesModificationTime = container.filesModificationTime,
             creationTime = container.creationTime,
         ),
-        extraDirectories = extraDirectories.paths.map { ExtraDirectory(it.from, it.into, it.includes, it.excludes) }
-            .ifEmpty { listOfNotNull(defaultExtraDirectory.takeIf { it.isDirectory() }?.let(::ExtraDirectory)) },
+        extraDirectories = extraDirectoriesOrDefault(
+            extraDirectories.paths?.map { ExtraDirectory(it.from, it.into, it.includes, it.excludes) },
+            defaultExtraDirectory,
+        ),
         permissions = extraDirectories.permissions,
         packaged = containerizingMode == ContainerizingModeSetting.Packaged,
         allowInsecureRegistries = allowInsecureRegistries,

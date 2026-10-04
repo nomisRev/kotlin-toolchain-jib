@@ -38,19 +38,19 @@ class JibSettingsTest : TempDirTest() {
         from: BaseImageSettings = baseImage(),
         to: TargetImageSettings = targetImage(),
         container: ContainerSettings = containerSettings(),
-        extraDirectories: ExtraDirectoriesSettings = object : ExtraDirectoriesSettings {},
+        extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
         containerizingMode: ContainerizingModeSetting = ContainerizingModeSetting.Exploded,
     ) = JibSettingsValues(from, to, container, extraDirectories, outputPaths(), allowInsecureRegistries = false, containerizingMode)
 
-    private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null) =
-        toBuild(runtimeClasspath, jar, classes, resources, tmp.resolve("jib"), "auth-demo", moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
+    private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
+        toBuild(runtimeClasspath, jar, classes, resources, tmp.resolve("jib"), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
 
     @Test
     fun `defaults follow the module`() {
         val build = values().build(moduleJdkVersion = 25)
 
         assertEquals("eclipse-temurin:25-jre", build.from.reference)
-        assertEquals("auth-demo", build.to.reference)
+        assertEquals("auth-demo:latest", build.to.reference)
         assertEquals(25, build.targetJavaVersion)
         assertEquals(tmp.resolve("out/jib-image.digest"), build.outputPaths.digest)
         assertEquals(ImageFormat.Docker, build.container.format)
@@ -70,7 +70,7 @@ class JibSettingsTest : TempDirTest() {
         }
         val build = values(to = targetImage(image = "ghcr.io/me/app", auth = auth)).build()
 
-        assertEquals("ghcr.io/me/app", build.to.reference)
+        assertEquals("ghcr.io/me/app:latest", build.to.reference)
         assertEquals(RegistryCredentials(username = "me", passwordFromHost = "GHCR_TOKEN"), build.to.credentials)
         assertEquals(RegistryCredentials(), build.from.credentials)
     }
@@ -81,6 +81,20 @@ class JibSettingsTest : TempDirTest() {
 
         tmp.resolve("jib").createDirectories()
         assertEquals(listOf(ExtraDirectory(tmp.resolve("jib"))), values().build().extraDirectories)
+    }
+
+    @Test
+    fun `an empty paths list means no extra directories, not the default`() {
+        tmp.resolve("jib").createDirectories()
+
+        assertEquals(emptyList(), values(extraDirectories = extraDirectoriesSettings(paths = emptyList())).build().extraDirectories)
+    }
+
+    @Test
+    fun `the module version tags the image unless the reference has a tag`() {
+        assertEquals("auth-demo:1.0.1", values().build(moduleVersion = "1.0.1").to.reference)
+        assertEquals("ghcr.io/me/app:1.0.1", values(to = targetImage(image = "ghcr.io/me/app")).build(moduleVersion = "1.0.1").to.reference)
+        assertEquals("ghcr.io/me/app:rc1", values(to = targetImage(image = "ghcr.io/me/app:rc1")).build(moduleVersion = "1.0.1").to.reference)
     }
 
     @Test
@@ -115,6 +129,10 @@ private fun containerSettings(mainClass: String? = null, entrypoint: List<String
     override val entrypoint = entrypoint
     override val user: String? = null
     override val workingDirectory: String? = null
+}
+
+private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {
+    override val paths = paths
 }
 
 private fun outputPaths() = object : OutputPathsSettings {

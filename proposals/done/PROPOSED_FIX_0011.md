@@ -29,7 +29,7 @@ Checked in the working tree on 2026-10-04, then reverted:
 
 ## Decisions (2026-10-04)
 
-1. **Tags follow Jib.** `to.image` without a tag means `latest`. The module version is only used when `to.image` is unset: `<module>:<version>`, or `<module>:latest` without a version (details in 0012).
+1. **Tags follow Jib, plus the version for an untagged `to.image`.** First decided as "follow Jib exactly" (untagged means `latest`), then revised the same day: Gradle builds interpolate `project.version` into `to.image`, but `module.yaml` can't ("References are not yet supported in this file", verified). So an untagged `to.image` gets `settings.publishing.version`, else `latest`. Details in 0012.
 2. **`jreVersion` stays at `docker.jreVersion`**, so the `from` block is identical to jib-plugin's. No test compares the two settings trees; they're kept aligned by hand.
 3. **`run.ports` uses Docker's `-p` strings** (`"8081:8080"`, `"5000:5000/udp"`). Unset means `8080:8080`; `[]` means none.
 4. **Rename outright.** No deprecated aliases for the old keys.
@@ -82,7 +82,7 @@ Key mapping from today:
 
 Behaviour that follows from one `to` for all tasks (as Jib uses one `to` for `jib`, `jibDockerBuild` and `jibBuildTar`):
 
-- `buildImage`, `publishImageToLocalRegistry` and `runDocker` use `to.image`, or the generated `<module>:<version|latest>`.
+- `buildImage`, `publishImageToLocalRegistry` and `runDocker` use `to.image`, or `<module>`; either way tagged as in 0012.
 - `publishImage` requires `to.image`; without it, it fails before any network access with an example such as `docker.io/<user>/<module>`.
 - No implicit `latest` tag: list it in `to.tags` to move it on every push.
 
@@ -143,17 +143,17 @@ Pass the blocks separately, as `jib-plugin/plugin.yaml` does:
       to: ${pluginSettings.docker.to}
       container: ${pluginSettings.docker.container}
       extraDirectories: ${pluginSettings.docker.extraDirectories}
-      dockerClient: ${pluginSettings.docker.dockerClient}
       outputPaths: ${pluginSettings.docker.outputPaths}
       allowInsecureRegistries: ${pluginSettings.docker.allowInsecureRegistries}
       containerizingMode: ${pluginSettings.docker.containerizingMode}
       moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
       moduleJdkVersion: ${module.settings.jvm.jdk.version}
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
 ```
 
-`runDocker` also gets `run: ${pluginSettings.docker.run}`.
+`publishImageToLocalRegistry` and `runDocker` also get `dockerClient: ${pluginSettings.docker.dockerClient}`; `runDocker` gets `run: ${pluginSettings.docker.run}`.
 
 `Docker.kt`:
 
@@ -182,12 +182,16 @@ No test compares the two settings trees.
 ### auth-demo
 
 ```yaml
+settings:
+  publishing:
+    version: 1.0.1  # also the image tag; keep in sync with image.url in render.yaml
+
 plugins:
   ktor-plugin:
     enabled: true
     docker:
       to:
-        image: docker.io/vergauwensimon/avans-college-auth:1.0.1
+        image: docker.io/vergauwensimon/avans-college-auth
       container:
         environment: { HOST: 0.0.0.0 }
       run:
@@ -197,7 +201,7 @@ plugins:
 - **Dropped keys:** `jreVersion: 25` and `platforms: [linux/amd64]` are the defaults.
 - **No `latest` tag any more.** `render.yaml` pins `1.0.1`, so Render is unaffected.
 - **`runDocker` runs the full reference** `docker.io/vergauwensimon/avans-college-auth:1.0.1` from the local daemon, as Jib's `jibDockerBuild` would.
-- **JVM flags:** optionally move the `JAVA_TOOL_OPTIONS` flags from `render.yaml:16` into `container.jvmFlags`.
+- **JVM flags:** `render.yaml`'s `JAVA_TOOL_OPTIONS` (`-Xmx256m -XX:MaxDirectMemorySize=64m`) sizes the JVM for Render's free plan, so it stays there as a host-specific setting.
 
 auth-demo is live-coding space: edit `module.yaml` only, and don't run formatters on its sources.
 
@@ -221,9 +225,32 @@ Then cover:
 
 - `./kotlin check` passes.
 - auth-demo `buildImage`:
-  - the tar's `manifest.json` `RepoTags` is `["docker.io/vergauwensimon/avans-college-auth:1.0.1"]`;
+  - the tar's `manifest.json` `RepoTags` is `["vergauwensimon/avans-college-auth:1.0.1"]` (Jib drops `docker.io/`);
   - `config.json` has `Env` with `HOST=0.0.0.0`;
   - apart from the dropped `latest` tag, the image is identical to the one built before the change.
 - With `container.jvmFlags` set, the entrypoint contains the flags (as in the experiment).
 - `publishImage` with `to.image` removed fails before any network access.
 - `runDocker` prints `docker run --rm -p 8080:8080 -e JWT_SECRET docker.io/vergauwensimon/avans-college-auth:1.0.1`.
+
+## Implementation (2026-10-04)
+
+Implemented as described, together with 0012.
+
+- **jib-plugin:** naming rules in `src/Defaults.kt` (`repositoryNameOf`, `targetReference`, `requirePushTarget`, `extraDirectoriesOrDefault`), used by both plugins. `to.image` and `from.image` KDoc gained the tag and base-freshness notes (0014 step 3).
+- **ktor-plugin:**
+  - `src/settings.kt` holds `DockerSettings`, `RunSettings` and copies of jib-plugin's interfaces.
+  - `src/Docker.kt` maps them in `ImageSettingsValues.toBuild`.
+  - `buildImage` honours `outputPaths.tar`.
+  - `runDocker` runs the built reference with `dockerClient` and `run.*`.
+- **Tests:** `jib-plugin/test/DefaultsTest.kt` (new); `JibSettingsTest` and `ktor-plugin/test/DockerTest.kt` updated. 60 plugin tests pass.
+- **Checked by hand:**
+  - `./kotlin do buildImage`: RepoTags `vergauwensimon/avans-college-auth:1.0.1`, `Env` contains `HOST=0.0.0.0`, entrypoint unchanged.
+  - With `container.jvmFlags` set temporarily, the flags were in the entrypoint.
+  - `./kotlin do runDocker` printed `docker run --rm -p 8080:8080 -e JWT_SECRET docker.io/vergauwensimon/avans-college-auth:1.0.1`, and `/health` answered.
+  - `./kotlin check` fails on two auth-demo application tests (`429` instead of `401`; JWT claim set); they fail the same way with the old configuration.
+- **Review fixes:**
+  - `run.environment` / `run.environmentFromHost` names starting with `DOCKER_`, or present in `dockerClient.environment`, are rejected: their values travel in the `docker` CLI's environment and would reconfigure the CLI.
+  - `runPorts` is a tested helper.
+  - `repositoryNameOf` collapses invalid separator runs (`my..app` → `my-app`).
+  - A digest in `to.image` is rejected, because a target's digest is only known after the build.
+  - The README states that a custom `from.image` needs `jreVersion` for the Java check to mean anything.

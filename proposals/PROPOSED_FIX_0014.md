@@ -58,7 +58,7 @@ Document both modes in the KDoc and the README:
  * - Pinned (`eclipse-temurin:25-jre@sha256:…`): byte-for-byte reproducible builds. Update the digest on purpose,
  *   e.g. with Renovate or Dependabot (both understand image digests in YAML).
  */
-val customBaseImage: String?
+val image: String?   // docker.from.image (ktor-plugin) / from.image (jib-plugin)
 ```
 
 Make the resolved base digest visible so users can pin what they tested. Jib already logs `Using base image with digest: sha256:…`. 0013's summary can repeat it after the build.
@@ -77,5 +77,27 @@ This is a build-time optimisation only. Measure first: for auth-demo the JAR ste
 ## Verification
 
 - After the policy change: two consecutive `./kotlin do buildImage` runs both execute (expected), and the second run reports cached application layers (0013's shared cache).
-- With `customBaseImage: eclipse-temurin:25-jre@sha256:<digest>`, rebuilding on another day produces an identical `jib-image.digest`.
+- With `from.image: eclipse-temurin:25-jre@sha256:<digest>`, rebuilding on another day produces an identical `jib-image.digest`.
 - README has a "Reproducibility" section explaining the two modes.
+
+## Status after 0011 and 0012 (2026-10-04)
+
+**Step 1 is answered: avoidance works.** Measured with the 0011 task signatures (each settings block a separate parameter):
+
+| Change between two `./kotlin do buildImage` runs | Result |
+|---|---|
+| nothing | skipped (~1 s, no base-image lookup) |
+| `docker.container.jvmFlags` added | rebuilt; the entrypoint has the flag |
+| `settings.publishing.version` 1.0.1 → 1.0.2 | rebuilt; RepoTags `…:1.0.2` |
+
+Non-`Path` settings are fingerprinted. The earlier rerun of unchanged builds no longer reproduces. Either the per-block parameters fixed it, or something else changed since the scratch build; the hypotheses table no longer needs testing.
+
+**Step 2, revisited:** the only remaining reason to disable avoidance is base-image freshness. The push tasks (`publishImage`, `jib`) and `publishImageToLocalRegistry`, `runDocker`, `jibDockerBuild` already use `ExecutionAvoidance.Disabled`, so every published or loaded image re-resolves the base tag. Only the tarball tasks (`buildImage`, `jibBuildTar`) can return a tar whose base is days old.
+
+The choice:
+- Keep `Automatic` for the tarball tasks: fast local iteration, with a stale base until the code or settings change.
+- Or disable it there too, for Jib Gradle parity: every run pulls the base manifest.
+
+Recommendation: keep `Automatic`, and say in the `buildImage` KDoc that a tar can hold an older base patch. `./kotlin clean` or a change forces a rebuild.
+
+**Step 3 is done:** the base-image freshness and pinning text is in the `from.image` KDoc of both plugins.

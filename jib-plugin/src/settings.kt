@@ -41,7 +41,12 @@ interface JibSettings {
 
 @Configurable
 interface BaseImageSettings {
-    /** The base image reference. Defaults to `eclipse-temurin:<jdk>-jre` for the module JDK version. */
+    /**
+     * The base image reference. Defaults to `eclipse-temurin:<jdk>-jre` for the module JDK version.
+     *
+     * - Tag only (`eclipse-temurin:25-jre`): every build picks up the latest patch release. Fresh, not reproducible.
+     * - Pinned (`eclipse-temurin:25-jre@sha256:…`): reproducible builds. Update the digest on purpose (Renovate, Dependabot).
+     */
     val image: String?
 
     /** Credentials used to pull the base image. */
@@ -57,10 +62,13 @@ interface BaseImageSettings {
 
 @Configurable
 interface TargetImageSettings {
-    /** The target image reference. Defaults to the module name. */
+    /**
+     * The target image reference, e.g. `docker.io/<user>/<repository>`. Defaults to the module name; required by `jib`.
+     * Without a tag, the tag is the module version (`settings.publishing.version`), or `latest` without one.
+     */
     val image: String?
 
-    /** Additional tags applied to the target image. */
+    /** Additional tags applied to the target image. `latest` is only applied when listed (or when there is no version). */
     val tags: List<String>
         get() = emptyList()
 
@@ -172,9 +180,8 @@ interface ContainerSettings {
 
 @Configurable
 interface ExtraDirectoriesSettings {
-    /** Directories copied into the image. Defaults to the module's `jib` directory, when it exists. */
-    val paths: List<ExtraDirectorySettings>
-        get() = emptyList()
+    /** Directories copied into the image. Unset: the module's `jib` directory, when it exists. `[]`: none. */
+    val paths: List<ExtraDirectorySettings>?
 
     /**
      * Octal permissions by path or glob in the image, e.g. `/app/run.sh: 755` or `/app/data: 777`. Applies to files and

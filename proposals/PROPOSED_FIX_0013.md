@@ -2,7 +2,7 @@
 
 **Priority:** P2 (UX)
 **Touches:** `plugins/jib-plugin/src/JibBuild.kt`, new `plugins/jib-plugin/src/Report.kt`, both `plugin.yaml`s, `plugins/ktor-plugin/src/Docker.kt`, `plugins/README.md`
-**Depends on:** 0012 (it reports the resolved reference; with 0011 postponed, the summary is built from `JibBuild`), 0004 (redaction rules)
+**Depends on:** 0011 and 0012 (it reports the resolved reference; the summary is built from `JibBuild`, which both plugins produce), 0004 (redaction rules)
 **Unblocks:** 0014 (shares the cache-location change)
 
 ## Problems
@@ -83,7 +83,7 @@ commands:
 /** `imageConfig`: prints the resolved image configuration. Needs neither Docker nor network access. */
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun imageConfig(/* same parameters as buildImage */) {
-    val build = resolve(facts, outputDir, docker.toSpec(), docker.jib.toSpec())
+    val build = toBuild(/* same arguments as buildImage */)
     build.summary(JibTarget.Tar(outputDir.resolve("jib-image.tar"))).printPlan()
     println("Tags       ${(listOf(build.to.reference) + build.tags).joinToString()}")
     println("Ports      ${build.container.ports.joinToString().ifEmpty { "none" }}")
@@ -93,7 +93,7 @@ fun imageConfig(/* same parameters as buildImage */) {
 }
 ```
 
-This is also the quickest way to debug the precedence and conflict rules from 0011. A good exercise for students, too.
+This is also the quickest way to see which defaults applied (image name, tag, base image). A good exercise for students, too.
 
 ### 3. A clearer alias, keeping the Gradle name
 

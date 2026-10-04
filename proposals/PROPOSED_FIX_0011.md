@@ -1,254 +1,229 @@
-# PROPOSED_FIX_0011: One resolved image configuration for both plugins
+# PROPOSED_FIX_0011: Give ktor-plugin the same image DSL as jib-plugin
 
-**Priority:** P1 (the largest architectural gap; both reviews agree)
-**Touches:** `plugins/jib-plugin/src/*` (new `ImageSpec.kt`, `JibBuild.kt`), `plugins/ktor-plugin/src/settings.kt`, `plugins/ktor-plugin/src/Docker.kt`, both `plugin.yaml`s, `plugins/README.md`
-**Depends on:** 0004–0009 (the shared engine should be correct before more users route through it)
-**Unblocks:** 0012 (defaults are applied in the resolver introduced here), 0013 (reporting prints the resolved spec)
+**Priority:** P1 (Ktor users can't configure most of the image today)
+**Touches:** `plugins/ktor-plugin/src/settings.kt`, `plugins/ktor-plugin/src/Docker.kt`, `plugins/ktor-plugin/plugin.yaml`, `plugins/ktor-plugin/test/DockerTest.kt`, `plugins/README.md`, `auth-demo/module.yaml`, `auth-demo/render.yaml`
+**Depends on:** 0004–0009 (done)
+**Unblocks:** 0012 (Jib's naming and tagging rules then apply to both plugins), 0013 (reporting)
+
+Overview page with the full feature comparison and registry examples: https://claude.ai/artifact/9LbC6zWWtCMPnv6AwMsWmA
+
+## Goal
+
+The two plugins should look the same in `module.yaml`: same names, same nesting, same meaning. They don't share settings code or a resolver; each plugin maps its own settings onto `JibBuild` (as `Jib.kt:103-160` already does for jib-plugin).
+
+This replaces the earlier design (a shared `ImageSpec`, a layered `resolve()`, and a nested `docker.jib` block with conflict rules). With one key per value, there are no conflicts to resolve.
 
 ## Problem
 
-`Docker.kt:114-127` builds a fresh `JibBuild` from `DockerSettings` alone:
+`Docker.kt:156-183` builds the image from a handful of Ktor Gradle keys. Ktor users can't set JVM flags, user, labels, ports, volumes, working directory, entrypoint, extra directories, base-image credentials or the Docker client. Render needs `JAVA_TOOL_OPTIONS` as a workaround (`render.yaml:16`). The KDoc at `settings.kt:15` points to jib-plugin "for the full Jib configuration", but enabling jib-plugin changes nothing for the Ktor tasks.
 
-```kotlin
-return JibBuild(
-    module = module,
-    from = JibImage(customBaseImage ?: defaultBaseImage(imageJreVersion)),
-    to = JibImage(localImageName),
-    tags = listOf(imageTag),
-    platforms = …,
-    container = JibContainerConfig(environment = environment.image),
-    allowInsecureRegistries = allowInsecureRegistries,
-    workDir = outputDir,
-)
+## Verified constraints (Kotlin Toolchain 0.12.2)
+
+Checked in the working tree on 2026-10-04, then reverted:
+
+- **No shared settings types.** A ktor-plugin setting typed `io.ktor.toolchain.jib.ContainerSettings` fails: "`@Configurable` interface (must be declared in the same source directory)". Enums from jib-plugin (`ImageFormatSetting`) fail the same way. ktor-plugin needs its own copies.
+- **Copies work end to end.** `docker.container.jvmFlags: [-XX:MaxRAMPercentage=75]` reached the `buildImage` tar entrypoint: `java -XX:MaxRAMPercentage=75 -cp @/app/jib-classpath-file college.ServerKt`. A local enum (`format: OCI`) and a permissions map also arrived.
+- **Path-holding settings must be task inputs or outputs.** Once `docker` contains a `Path` (via `extraDirectories`), the task parameter has to be `@Input` or `@Output`. Nested references such as `${pluginSettings.docker.extraDirectories}` resolve, so blocks are passed separately, as jib-plugin does (`extraDirectories` as `@Input`, `outputPaths` as `@Output`).
+- **`List<T>?` arrives as `null` when unset.**
+- **`${module.settings.publishing.version}`** is `null` by default; when set (without `publishing.enabled`) it reaches the task.
+
+## Decisions (2026-10-04)
+
+1. **Tags follow Jib.** `to.image` without a tag means `latest`. The module version is only used when `to.image` is unset: `<module>:<version>`, or `<module>:latest` without a version (details in 0012).
+2. **`jreVersion` stays at `docker.jreVersion`**, so the `from` block is identical to jib-plugin's. No test compares the two settings trees; they're kept aligned by hand.
+3. **`run.ports` uses Docker's `-p` strings** (`"8081:8080"`, `"5000:5000/udp"`). Unset means `8080:8080`; `[]` means none.
+4. **Rename outright.** No deprecated aliases for the old keys.
+5. **No registry shortcuts** like Ktor Gradle's `dockerHub()` / `googleContainerRegistry()`. A full `to.image` covers every registry, and `gcr.io` is deprecated.
+
+## Proposed settings
+
+```yaml
+plugins:
+  ktor-plugin:
+    docker:
+      jreVersion:                 # Ktor only. Default: module JDK. Picks eclipse-temurin:<n>-jre; checked against jvm.release
+      from:                       # same as jib-plugin
+        image:
+        auth: { username, passwordFromHost }
+        credHelper: { helper, environment }
+        platforms: [{ os, architecture }]
+      to:                         # same as jib-plugin; used by every task, publishImage requires image
+        image:
+        tags: []
+        auth: { username, passwordFromHost }
+        credHelper: { helper, environment }
+      container:                  # same as jib-plugin (16 keys)
+      extraDirectories: { paths, permissions }
+      dockerClient: { executable, environment }   # also used for `docker run`
+      outputPaths: { digest, imageId, imageJson, tar }
+      allowInsecureRegistries: false
+      containerizingMode: exploded
+      run:                        # Ktor only: runDocker
+        ports: ["8080:8080"]
+        environment: {}           # set on the runDocker container only
+        environmentFromHost: {}   # container name: host variable name
 ```
 
-So for Ktor users:
+Key mapping from today:
 
-- **No JVM flags, `user`, labels, ports, volumes, working directory or entrypoint.** Render needs `JAVA_TOOL_OPTIONS` as a workaround (`render.yaml:23`).
-- **No extra directories.** The jib tasks pick up `<module>/jib/`; the Ktor tasks ignore it.
-- **No base-image credentials or Docker client settings.**
-- **Enabling jib-plugin alongside ktor-plugin changes nothing for the Ktor tasks.** Yet `settings.kt:15` says "see the `jib-plugin` for the full Jib configuration". In the Gradle world, `jib { }` really does refine what `ktor { docker { } }` builds, so Gradle users expect the same here.
-
-Validation also lives in two places: the Java version check only exists in ktor-plugin, and platform parsing only in ktor-plugin, so the two plugins behave differently.
-
-## Constraint: no cross-plugin settings in 0.12.2
-
-Checked in the 0.12.2 schema:
-
-- `${module.*}` resolves to `ModuleDataForPlugin`: `name`, `rootDir`, `runtimeClasspath`, `compileClasspath`, `kotlinJavaSources`, `resources`, `jar`, `classes`, `self`, `settings`.
-- `settings` is the built-in `Settings` schema: `jvm`, `java`, `kotlin`, `android`, `compose`, `junit`, `publishing`, `native`, `ktor`, `springBoot`, `lombok`, `internal`. It has **no `plugins` entry**.
-- `${pluginSettings}` refers only to the plugin's own settings.
-
-So ktor-plugin tasks **cannot read `jib-plugin`'s settings**. Also, per the comment in `JibBuild.kt:35`, `@Configurable` types can't be shared between plugins. If a later Toolchain release adds cross-plugin references, the design below still holds: only the source of the "advanced" values changes.
-
-## Proposed design
-
-```
-             module.yaml
-   ┌──────────────────┴──────────────────┐
-ktor-plugin: docker { … , jib { … } }   jib-plugin: { from, to, container, … }
-   │  (simple keys + advanced block)     │  (full Jib surface)
-   ▼                                     ▼
- KtorSettings → ImageSpec           JibSettings → ImageSpec        (thin, mechanical mappers)
-   └──────────────────┬──────────────────┘
-                      ▼
-      resolve(spec, ModuleFacts, target) : JibBuild   ← one place for defaults, precedence, validation
-                      ▼
-              JibBuild.containerize(target)           ← unchanged engine (after 0006–0009)
-```
-
-### 1. A plain, plugin-neutral spec (`jib-plugin/src/ImageSpec.kt`)
-
-Every field is nullable, meaning "not set by the user". That's what makes precedence and the unset-versus-empty distinction (0012) possible.
-
-```kotlin
-/** What the user asked for, before defaults. `null` = not set. Shared by both plugins' settings mappers. */
-data class ImageSpec(
-    val baseImage: String? = null,
-    val baseCredentials: RegistryCredentials = RegistryCredentials(),
-    val javaVersion: Int? = null,               // ktor `jreVersion`
-    val image: String? = null,                  // repository, without tag
-    val tag: String? = null,
-    val additionalTags: List<String>? = null,
-    val targetCredentials: RegistryCredentials = RegistryCredentials(),
-    val platforms: List<String>? = null,        // "os/arch"
-    val container: ContainerSpec = ContainerSpec(),
-    val extraDirectories: List<ExtraDirectory>? = null,
-    val permissions: Map<String, String> = emptyMap(),
-    val packaged: Boolean? = null,
-    val allowInsecureRegistries: Boolean? = null,
-    val dockerExecutable: String? = null,
-    val dockerEnvironment: Map<String, String> = emptyMap(),
-)
-
-data class ContainerSpec(
-    val mainClass: String? = null,
-    val jvmFlags: List<String>? = null,
-    val args: List<String>? = null,
-    val entrypoint: List<String>? = null,
-    val environment: Map<String, String>? = null,
-    val ports: List<String>? = null,
-    val volumes: List<String>? = null,
-    val labels: Map<String, String>? = null,
-    val user: String? = null,
-    val workingDirectory: String? = null,
-    val appRoot: String? = null,
-    val extraClasspath: List<String>? = null,
-    val expandClasspathDependencies: Boolean? = null,
-    val format: ImageFormat? = null,
-    val filesModificationTime: String? = null,
-    val creationTime: String? = null,
-)
-
-/** Facts from `${module.*}`, the same for every task. */
-data class ModuleFacts(
-    val name: String,
-    val rootDir: Path,
-    val outputs: ModuleOutputs,
-    val jdkVersion: Int,
-    val javaRelease: Int?,
-    val version: String?,          // 0012: ${module.settings.publishing.version}
-)
-```
-
-### 2. One resolver
-
-The resolver merges specs field by field. The later spec wins only where it's non-null, and two explicit values that conflict raise an error.
-
-```kotlin
-/** Merges [layers] left to right (later wins where non-null), applies defaults, validates. */
-fun resolve(facts: ModuleFacts, workDir: Path, vararg layers: ImageSpec): JibBuild {
-    val spec = layers.reduce(ImageSpec::overriddenBy)
-    val runtime = resolveRuntime(spec, facts)            // shared Java version check (moved from Docker.kt)
-    return JibBuild(
-        module = facts.outputs,
-        from = JibImage(spec.baseImage ?: defaultBaseImage(runtime), spec.baseCredentials),
-        to = JibImage(spec.image ?: facts.name, spec.targetCredentials),   // naming rules arrive in 0012
-        tags = spec.additionalTags.orEmpty(),
-        platforms = spec.platforms.orEmpty().map(::parsePlatform),         // single parser, moved from Docker.kt
-        container = spec.container.withDefaults(),
-        extraDirectories = spec.extraDirectories
-            ?: listOfNotNull(facts.rootDir.resolve("jib").takeIf { it.isDirectory() }?.let(::ExtraDirectory)),
-        permissions = spec.permissions,
-        packaged = spec.packaged ?: false,
-        allowInsecureRegistries = spec.allowInsecureRegistries ?: false,
-        workDir = workDir,
-    )
-}
-
-private fun ImageSpec.overriddenBy(other: ImageSpec) = ImageSpec(
-    baseImage = conflictFree("base image", baseImage, other.baseImage),
-    javaVersion = other.javaVersion ?: javaVersion,
-    container = container.overriddenBy(other.container),
-    // …one line per field, same pattern…
-)
-
-/** Same value twice is fine; two different explicit values is a configuration error. */
-private fun <T : Any> conflictFree(what: String, a: T?, b: T?): T? {
-    require(a == null || b == null || a == b) { "Conflicting $what: '$a' and '$b'. Set it in one place only." }
-    return b ?: a
-}
-```
-
-Use `conflictFree` for settings that exist in both the simple and advanced form: `docker.customBaseImage` vs `docker.jib.from.image`, `docker.environment.image` vs `docker.jib.container.environment`, and so on. For lists and maps that users naturally split across places (`environment`, `labels`), merging can be more useful than raising an error. Decide per field and document the choice in the KDoc.
-
-#### Open question (decide when we start this fix): two ways to set image `ENV`
-
-After 0004, ktor-plugin sets image `ENV` through `docker.environment.image`. The advanced block adds `docker.jib.container.environment`, which means the same thing. Options:
-
-| Option | Behaviour |
+| Today | Proposed |
 |---|---|
-| **Merge, fail on conflict** (suggested) | The two maps are combined. The same key with *different* values is an error naming both settings; the same key with the same value is fine. |
-| Error if both are set | Simplest rule, but users can't split, say, `HOST` (simple key) and tuning variables (advanced block). |
-| Advanced block wins | Matches the general "later layer wins" precedence, but silently drops a value the user wrote. |
+| `customBaseImage` | `from.image` |
+| `platforms: [linux/amd64]` | `from.platforms: [{ os: linux, architecture: amd64 }]` |
+| `localImageName`, `imageTag` | `to.image` (tag inside the reference) |
+| `externalRegistry.{hostname, namespace, project}` | `to.image` |
+| `externalRegistry.{username, passwordFromHost}` | `to.auth` |
+| `externalRegistry.credHelper` | `to.credHelper.helper` |
+| `environment.image` | `container.environment` |
+| `environment.run` | `run.environment` |
+| `environment.host` | `run.environmentFromHost` |
+| `portMappings: [{outsideDocker, insideDocker, protocol}]` | `run.ports: ["8080:8080/tcp"]` |
+| `jreVersion`, `allowInsecureRegistries` | unchanged |
 
-Whichever option you pick, `docker.environment.run` and `docker.environment.host` stay **out of `ImageSpec`**. They only describe the `runDocker` container, never the image, so they must not reach the shared resolver or jib-plugin.
+Behaviour that follows from one `to` for all tasks (as Jib uses one `to` for `jib`, `jibDockerBuild` and `jibBuildTar`):
 
-### 3. ktor-plugin: simple keys plus an advanced `jib` block
+- `buildImage`, `publishImageToLocalRegistry` and `runDocker` use `to.image`, or the generated `<module>:<version|latest>`.
+- `publishImage` requires `to.image`; without it, it fails before any network access with an example such as `docker.io/<user>/<module>`.
+- No implicit `latest` tag: list it in `to.tags` to move it on every push.
 
-Ktor users keep the familiar Ktor Gradle keys and gain a nested `jib:` block that mirrors jib-plugin's settings tree:
+## Implementation
+
+### settings.kt
+
+Copy jib-plugin's interfaces into ktor-plugin with identical property names, types, defaults and KDoc: `BaseImageSettings`, `TargetImageSettings`, `AuthSettings`, `CredHelperSettings`, `PlatformSettings`, `ContainerSettings`, `ExtraDirectoriesSettings`, `ExtraDirectorySettings`, `DockerClientSettings`, `OutputPathsSettings`, `ContainerizingModeSetting`, `ImageFormatSetting`. They live in package `io.ktor.toolchain`, so the names don't clash. Add:
 
 ```kotlin
 @Configurable
 interface DockerSettings {
-    // …existing simple keys (jreVersion, imageTag, localImageName, customBaseImage, platforms, externalRegistry, …)…
-
-    /**
-     * Advanced Jib configuration for these tasks; same keys and meaning as the `jib-plugin` settings.
-     * Simple keys above and their `jib` equivalents must not disagree.
-     */
-    val jib: KtorJibSettings
+    /** The JRE version of the default base image, and the version the Java check assumes for a custom one. Defaults to the module JDK version. */
+    val jreVersion: Int?
+    val from: BaseImageSettings
+    val to: TargetImageSettings
+    val container: ContainerSettings
+    val extraDirectories: ExtraDirectoriesSettings
+    val dockerClient: DockerClientSettings
+    val outputPaths: OutputPathsSettings
+    val allowInsecureRegistries: Boolean
+        get() = false
+    val containerizingMode: ContainerizingModeSetting
+        get() = ContainerizingModeSetting.Exploded
+    /** Only for the container `runDocker` starts; nothing here is stored in the image. */
+    val run: RunSettings
 }
 
-/** Mirror of `JibSettings` minus what `docker` already covers (`to`). Kept in sync by a test (0015). */
 @Configurable
-interface KtorJibSettings {
-    val from: KtorBaseImageSettings
-    val container: KtorContainerSettings
-    val extraDirectories: KtorExtraDirectoriesSettings
-    val dockerClient: KtorDockerClientSettings
-    val containerizingMode: KtorContainerizingMode?
+interface RunSettings {
+    /** `docker run -p` mappings such as `8081:8080` or `5000:5000/udp`. Unset: `8080:8080`. `[]`: none. */
+    val ports: List<String>?
+    /** Set on the `runDocker` container only. Committed with `module.yaml`, so no secrets. */
+    val environment: Map<String, String>
+        get() = emptyMap()
+    /** Container variable name to host variable name, e.g. `DB_PASSWORD: AVANS_DB_PASSWORD`. The way to pass secrets. */
+    val environmentFromHost: Map<String, String>
+        get() = emptyMap()
 }
 ```
 
-Each `Ktor*` interface repeats its jib-plugin counterpart property for property. The duplication is mechanical and stays in the settings layer, and a reflection test in 0015 catches drift. The mapping is one function per plugin:
+Update the `KtorSettings.docker` KDoc (`settings.kt:15`): "Same keys as the `jib-plugin` settings, plus `jreVersion` and `run`."
 
-```kotlin
-// ktor-plugin
-internal fun DockerSettings.toSpec(): ImageSpec = ImageSpec(
-    baseImage = customBaseImage,
-    javaVersion = jreVersion,
-    image = localImageName,
-    tag = imageTag,
-    platforms = platforms,
-    allowInsecureRegistries = allowInsecureRegistries,
-    container = ContainerSpec(environment = environment.image),   // run/host stay out: they're runDocker-only
-)
-internal fun KtorJibSettings.toSpec(): ImageSpec = /* field-for-field, like jib-plugin's JibSettings.toSpec() */
+### plugin.yaml and Docker.kt
 
-// task action
-val build = resolve(facts, outputDir, docker.toSpec(), docker.jib.toSpec())
+Pass the blocks separately, as `jib-plugin/plugin.yaml` does:
+
+```yaml
+  buildImage:
+    action: !io.ktor.toolchain.buildImage
+      runtimeClasspath: ${module.runtimeClasspath}
+      jar: ${module.jar}
+      classes: ${module.classes}
+      resources: ${module.resources}
+      extraDirectory: ${module.rootDir}/jib
+      jreVersion: ${pluginSettings.docker.jreVersion}
+      from: ${pluginSettings.docker.from}
+      to: ${pluginSettings.docker.to}
+      container: ${pluginSettings.docker.container}
+      extraDirectories: ${pluginSettings.docker.extraDirectories}
+      dockerClient: ${pluginSettings.docker.dockerClient}
+      outputPaths: ${pluginSettings.docker.outputPaths}
+      allowInsecureRegistries: ${pluginSettings.docker.allowInsecureRegistries}
+      containerizingMode: ${pluginSettings.docker.containerizingMode}
+      moduleName: ${module.name}
+      moduleJdkVersion: ${module.settings.jvm.jdk.version}
+      moduleJavaRelease: ${module.settings.jvm.release}
+      outputDir: ${taskOutputDir}
 ```
 
-### 4. Resulting module.yaml for Ktor users
+`runDocker` also gets `run: ${pluginSettings.docker.run}`.
+
+`Docker.kt`:
+
+- **`toBuild`:** a field-for-field copy, modelled on jib-plugin's `JibSettingsValues.toBuild` (`Jib.kt:103-160`). The base image defaults to `defaultBaseImage(jreVersion ?: moduleJdkVersion)`. The Java check (`Docker.kt:164-167`) stays, and its message names `docker.jreVersion`. Platforms come from `from.platforms`, so the string parser at `Docker.kt:174-178` goes. The `<module>/jib` extra directory default is the same as jib-plugin's.
+- **`publishImage`:** `requireNotNull(to.image)` replaces the `externalRegistry` check and the `.copy(to = …)` (`Docker.kt:64-70`).
+- **`publishImageToLocalRegistry` and `runDocker`:** use `JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment)`.
+- **`runDocker`:**
+  - reads `run.environment` / `run.environmentFromHost` (renaming the parameters of `resolveRunEnvironment`);
+  - runs the image reference that was actually built;
+  - uses `dockerClient.executable ?: "docker"` with `dockerClient.environment` for `docker run`;
+  - publishes `run.ports ?: listOf("8080:8080")`.
+
+### Tests
+
+Rewrite the `DockerTest` fixture for the new interfaces. Cover:
+
+- the default base image from `jreVersion` / the JDK, and the Java check;
+- `from.platforms`;
+- `container` fields reaching `JibContainerConfig`;
+- `publishImage` without `to.image` failing;
+- `run.ports` unset vs `[]`;
+- `run.environment` vs `run.environmentFromHost`.
+
+No test compares the two settings trees.
+
+### auth-demo
 
 ```yaml
 plugins:
   ktor-plugin:
     enabled: true
     docker:
-      imageTag: 1.0.1
-      environment:
-        image: { HOST: 0.0.0.0 }
-        host: { JWT_SECRET: JWT_SECRET }
-      externalRegistry: { namespace: vergauwensimon, project: avans-college-auth }
-      jib:                                   # optional, only for advanced needs
-        container:
-          jvmFlags: [-XX:MaxRAMPercentage=75]
-          user: "1000:1000"
-        extraDirectories:
-          permissions: { /app/data: "777" }
+      to:
+        image: docker.io/vergauwensimon/avans-college-auth:1.0.1
+      container:
+        environment: { HOST: 0.0.0.0 }
+      run:
+        environmentFromHost: { JWT_SECRET: JWT_SECRET }
 ```
 
-This replaces the `JAVA_TOOL_OPTIONS` workaround in `render.yaml` with flags baked into the entrypoint. Keep `JAVA_TOOL_OPTIONS` there only for host-specific overrides.
+- **Dropped keys:** `jreVersion: 25` and `platforms: [linux/amd64]` are the defaults.
+- **No `latest` tag any more.** `render.yaml` pins `1.0.1`, so Render is unaffected.
+- **`runDocker` runs the full reference** `docker.io/vergauwensimon/avans-college-auth:1.0.1` from the local daemon, as Jib's `jibDockerBuild` would.
+- **JVM flags:** optionally move the `JAVA_TOOL_OPTIONS` flags from `render.yaml:16` into `container.jvmFlags`.
 
-### 5. Guidance on enabling both plugins
+auth-demo is live-coding space: edit `module.yaml` only, and don't run formatters on its sources.
 
-`plugins/README.md`:
+### README
 
-> **Ktor application?** Enable only `ktor-plugin`. Put advanced Jib options under `docker.jib`.
-> **Any other JVM application?** Enable `jib-plugin`.
-> Enabling both is allowed, but the two command families are configured independently.
+Lead with the shared shape:
 
-## Migration
+> `ktor-plugin`'s `docker` block uses the same keys as `jib-plugin`, plus `jreVersion` and `run`. Copy a `docker` block without `run` under `jib-plugin` and it builds the same image.
 
-- Existing ktor-plugin configs keep working: every new key is optional.
-- The `settings.kt:15` sentence "see the `jib-plugin` for the full Jib configuration" becomes "see `docker.jib`".
-- The Ktor tasks now also pick up `<module>/jib/` as extra files, as the jib tasks already do. That's a behaviour change for anyone with such a folder. Call it out in the README.
+Then cover:
+
+- **Behaviour changes:** no implicit `latest`; the default image name is the module name; the Ktor tasks now pick up `<module>/jib/`.
+- **Auth methods**, in Jib's order:
+  1. `auth` / `credHelper`
+  2. the Docker config
+  3. built-in helpers for `gcr.io` and ECR
+  4. Google Application Default Credentials
+- **Registry examples:** Docker Hub, GHCR, GitLab, Artifact Registry, ECR and `localhost:5000`. Take them from the overview page.
 
 ## Verification
 
-- Unit test: `resolve(facts, dir, ImageSpec(baseImage = "a"), ImageSpec(baseImage = "b"))` → fails with "Conflicting base image".
-- Unit test: ktor `jib.container.jvmFlags` appear in the entrypoint of a `buildImage` tar.
-- Unit test (0015): `KtorJibSettings` and `JibSettings` expose the same property names, recursively, minus the documented exclusions.
-- auth-demo before and after: identical `config.json` apart from intended changes (compare the scratch build's tar).
+- `./kotlin check` passes.
+- auth-demo `buildImage`:
+  - the tar's `manifest.json` `RepoTags` is `["docker.io/vergauwensimon/avans-college-auth:1.0.1"]`;
+  - `config.json` has `Env` with `HOST=0.0.0.0`;
+  - apart from the dropped `latest` tag, the image is identical to the one built before the change.
+- With `container.jvmFlags` set, the entrypoint contains the flags (as in the experiment).
+- `publishImage` with `to.image` removed fails before any network access.
+- `runDocker` prints `docker run --rm -p 8080:8080 -e JWT_SECRET docker.io/vergauwensimon/avans-college-auth:1.0.1`.

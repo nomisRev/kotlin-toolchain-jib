@@ -14,7 +14,7 @@
 
 ## Structure
 
-Most logic already lives in plain Kotlin (`JibBuild`, and after 0011 `ImageSpec`/`resolve`). Test it there, without the Toolchain's plugin machinery.
+Most logic already lives in plain Kotlin (`JibBuild` and each plugin's `toBuild`). Test it there, without the Toolchain's plugin machinery.
 
 **Step 0: check whether a `jvm/amper-plugin` module can have `test/` sources** in Toolchain 0.12.2.
 
@@ -105,12 +105,12 @@ internal fun resolveRunEnvironment(
 | 13 | extra dirs | an empty folder appears as a directory entry; directory permissions apply | 0009 |
 | 14 | extra dirs | includes/excludes on files and folders; a directory symlink is skipped with a warning | 0009 |
 | 15 | layering | `isSnapshot` cases; a local-module JAR lands in the project layer | 0010 |
-| 16 | config | conflicting explicit values (simple vs `jib` block) → "Conflicting …" | 0011 |
-| 17 | config | `KtorJibSettings` mirrors `JibSettings` (reflection over `@Configurable` interfaces, recursively, minus documented exclusions) | 0011 |
-| 18 | config | ktor `jib.container.jvmFlags` reach the entrypoint of a `buildImage` tar | 0011 |
+| 16 | config | ktor `docker.from`/`to`/`container`/`extraDirectories` reach `JibBuild` field for field; `jreVersion` picks the default base and is checked against `jvm.release` | 0011 |
+| 17 | config | `publishImage` without `docker.to.image` fails before network access | 0011 |
+| 18 | config | ktor `docker.container.jvmFlags` reach the entrypoint of a `buildImage` tar | 0011 |
 | 19 | defaults | `repositoryNameOf`, `generatedReference`, `requireValidTag`, `parsePlatform` | 0012 |
-| 20 | defaults | jib: no `to.image` → RepoTags `["<module>:<version>"]`, no `latest`; ktor: `["<module>:<imageTag>", "<module>:latest"]`, `tags: []` drops `latest` | 0012 |
-| 21 | defaults | `portMappings: []` → no `-p`; unset → `8080:8080/tcp` | 0012 |
+| 20 | defaults | both plugins: no `to.image` → RepoTags `["<module>:<version>"]` (or `:latest` without a version); tagless `to.image` → `:latest`; no implicit extra `latest` | 0012 |
+| 21 | defaults | `run.ports: []` → no `-p`; unset → `8080:8080`; `extraDirectories.paths: []` → no extra directories | 0011, 0012 |
 | 22 | defaults | `jib` without `to.image` fails before network access | 0012 |
 | 23 | reporting | the summary contains the image, tar path and `docker load` hint, and no environment values | 0013 |
 
@@ -149,7 +149,7 @@ One end-to-end check of the real auth-demo image, without publishing:
         env:
           JWT_SECRET: ${{ secrets.CI_JWT_SECRET || 'ci-only-secret-of-at-least-32-bytes-long!!' }}
         run: |
-          docker run -d --name smoke -p 8080:8080 -e JWT_SECRET auth-demo:1.0.1
+          docker run -d --name smoke -p 8080:8080 -e JWT_SECRET docker.io/vergauwensimon/avans-college-auth:1.0.1
           for i in $(seq 1 30); do curl -fsS localhost:8080/health && exit 0; sleep 1; done
           docker logs smoke; exit 1
 ```
@@ -159,8 +159,8 @@ This one job would have caught 0002 (unreachable container) and 0003 (secret not
 ```yaml
       - name: render.yaml pulls the configured tag
         run: |
-          tag=$(grep -E '^\s*imageTag:' auth-demo/module.yaml | awk '{print $2}')
-          grep -q "avans-college-auth:${tag}" auth-demo/render.yaml
+          ref=$(grep -oE 'avans-college-auth:[A-Za-z0-9_.-]+' auth-demo/module.yaml)
+          grep -q "$ref" auth-demo/render.yaml
 ```
 
 ## Verification

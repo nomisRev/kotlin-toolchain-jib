@@ -97,9 +97,13 @@ data class JibBuild(
     val permissions: Map<String, String> = emptyMap(),
     val packaged: Boolean = false,
     val allowInsecureRegistries: Boolean = false,
-    /** Directory for the application layer cache and default image metadata outputs. */
+    /** Directory for the JVM argument files and default image metadata outputs. */
     val workDir: Path,
     val outputPaths: OutputPaths = OutputPaths(workDir),
+    /** Jib's application layer cache. The plugins share one per module, so switching tasks reuses layers. */
+    val applicationCacheDir: Path = workDir.resolve("cache"),
+    /** How [to] was derived (see [targetOrigin]), shown in the build summary. */
+    val toOrigin: String? = null,
 )
 
 data class OutputPaths(
@@ -127,7 +131,11 @@ fun mainClassOf(jar: Path): String? = JarFile(jar.toFile()).use { file ->
     file.manifest?.mainAttributes?.getValue(Attributes.Name.MAIN_CLASS)
 }
 
-fun JibBuild.containerize(target: JibTarget): JibContainer {
+/**
+ * Builds the image into [target], printing what is built before and where it went after.
+ * [nextStep] replaces the default hint after a Docker daemon build (e.g. `./kotlin do runDocker`).
+ */
+fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibContainer {
     val containerizer = when (target) {
         JibTarget.Registry -> Containerizer.to(to.toRegistryImage())
         is JibTarget.DockerDaemon -> Containerizer.to(
@@ -142,11 +150,14 @@ fun JibBuild.containerize(target: JibTarget): JibContainer {
     containerizer
         .setToolName("jib-kotlin-toolchain-plugin")
         .setAllowInsecureRegistries(allowInsecureRegistries)
-        .setApplicationLayersCache(workDir.resolve("cache"))
+        .setApplicationLayersCache(applicationCacheDir)
         .addEventHandler(LogEvent::class.java, ::log)
 
-    val container = containerBuilder().containerize(containerizer)
+    val builder = containerBuilder()
+    println(describe(builder.toContainerBuildPlan().entrypoint, target))
+    val container = builder.containerize(containerizer)
     writeOutputs(container)
+    println(describeResult(container, target, nextStep))
     return container
 }
 
@@ -418,6 +429,9 @@ private fun JibBuild.writeOutputs(container: JibContainer) {
     )
 }
 
-private fun log(event: LogEvent) {
-    if (event.level.ordinal <= LogEvent.Level.LIFECYCLE.ordinal) println(event.message)
+private fun log(event: LogEvent) = when (event.level) {
+    LogEvent.Level.ERROR -> System.err.println(event.message)
+    LogEvent.Level.WARN -> println("Warning: ${event.message}")
+    LogEvent.Level.LIFECYCLE -> println(event.message)
+    else -> Unit
 }

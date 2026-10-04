@@ -63,6 +63,26 @@ tasks:
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
 
+  jibConfig:
+    action: !io.ktor.toolchain.jib.jibConfig
+      runtimeClasspath: ${module.runtimeClasspath}
+      jar: ${module.jar}
+      classes: ${module.classes}
+      resources: ${module.resources}
+      extraDirectory: ${module.rootDir}/jib
+      from: ${pluginSettings.from}
+      to: ${pluginSettings.to}
+      container: ${pluginSettings.container}
+      extraDirectories: ${pluginSettings.extraDirectories}
+      outputPaths: ${pluginSettings.outputPaths}
+      allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
+      containerizingMode: ${pluginSettings.containerizingMode}
+      moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
+      moduleJdkVersion: ${module.settings.jvm.jdk.version}
+      moduleJavaRelease: ${module.settings.jvm.release}
+      outputDir: ${taskOutputDir}
+
 commands:
   - name: jib
     performedBy: jib
@@ -70,3 +90,5 @@ commands:
     performedBy: jibDockerBuild
   - name: jibBuildTar
     performedBy: jibBuildTar
+  - name: jibConfig
+    performedBy: jibConfig

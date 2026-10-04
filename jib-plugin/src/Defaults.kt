@@ -36,11 +36,25 @@ fun targetReference(image: String?, moduleName: String, moduleVersion: String?):
     return "$repository:$tag"
 }
 
+/** Where [targetReference] took the name and tag from, for the build summary; `null` when the reference is fully explicit. */
+fun targetOrigin(image: String?, moduleVersion: String?): String? {
+    if (image != null && hasTag(image)) return null
+    val tag = if (moduleVersion.isNullOrBlank()) "latest: no settings.publishing.version" else "tag from settings.publishing.version"
+    return if (image == null) "name from the module, $tag" else tag
+}
+
 /** Like Jib: a push needs an explicit target, because a default such as `docker.io/library/<module>` can never succeed. */
 fun requirePushTarget(image: String?, moduleName: String, setting: String): String = requireNotNull(image) {
     "Pushing to a registry needs '$setting', e.g. 'docker.io/<user>/${repositoryNameOf(moduleName)}' or " +
         "'ghcr.io/<owner>/${repositoryNameOf(moduleName)}'. To build locally, use the tarball or Docker daemon task."
 }
+
+/**
+ * One Jib application layer cache per module, next to the task output directories (`build/tasks/_<module>_jib-cache`),
+ * so `buildImage`, `loadImage`, `publishImage` and the jib tasks reuse each other's layers. Jib's cache is safe for concurrent builds.
+ */
+fun moduleCacheDir(taskOutputDir: java.nio.file.Path, moduleName: String): java.nio.file.Path =
+    taskOutputDir.parent.resolve("_${moduleName}_jib-cache")
 
 /** Unset: the module's `jib` folder, if it exists. `[]`: no extra directories. */
 fun extraDirectoriesOrDefault(paths: List<ExtraDirectory>?, defaultDirectory: java.nio.file.Path): List<ExtraDirectory> =

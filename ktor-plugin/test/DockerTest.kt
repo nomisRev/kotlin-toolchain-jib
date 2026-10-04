@@ -33,6 +33,13 @@ class DockerTest {
     }
 
     @Test
+    fun `the runDocker container is named after the module`() {
+        val run = dockerRunCommand(name = "auth-demo", image = "app:1.0", portMappings = emptyList(), runEnvironment = emptyMap())
+
+        assertEquals(listOf("docker", "run", "--rm", "--name", "auth-demo", "app:1.0"), run.command)
+    }
+
+    @Test
     fun `docker run uses the configured client and no ports when none are mapped`() {
         val run = dockerRunCommand(executable = "podman", image = "app:1.0", portMappings = emptyList(), runEnvironment = emptyMap())
 
@@ -119,6 +126,8 @@ class DockerTest {
         assertEquals(emptyList(), build.platforms)
         assertEquals(ImageFormat.Docker, build.container.format)
         assertEquals(tmp.resolve("out/jib-image.digest"), build.outputPaths.digest)
+        assertEquals(tmp.resolve("_auth-demo_jib-cache"), build.applicationCacheDir)
+        assertEquals("name from the module, latest: no settings.publishing.version", build.toOrigin)
     }
 
     @Test

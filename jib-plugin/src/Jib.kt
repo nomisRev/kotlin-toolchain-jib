@@ -92,6 +92,33 @@ fun jibBuildTar(
         .containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
 
+/** `jibConfig`: prints the resolved image configuration. Needs neither Docker nor network access. */
+@TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
+fun jibConfig(
+    @Input runtimeClasspath: Classpath,
+    @Input jar: CompilationArtifact,
+    @Input classes: CompilationArtifact,
+    @Input resources: ModuleSources,
+    @Input extraDirectory: Path,
+    from: BaseImageSettings,
+    to: TargetImageSettings,
+    container: ContainerSettings,
+    @Input extraDirectories: ExtraDirectoriesSettings,
+    @Output outputPaths: OutputPathsSettings,
+    allowInsecureRegistries: Boolean,
+    containerizingMode: ContainerizingModeSetting,
+    moduleName: String,
+    moduleVersion: String?,
+    moduleJdkVersion: Int,
+    moduleJavaRelease: Int?,
+    @Output outputDir: Path,
+) {
+    val build = JibSettingsValues(from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
+        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+    println(build.describeConfig())
+    if (to.image == null) println("Note: 'jib' needs 'to.image' to push; 'jibDockerBuild' and 'jibBuildTar' use the reference above.")
+}
+
 /** The settings a build needs; task actions receive them separately so `Path`s can be declared as inputs or outputs. */
 internal class JibSettingsValues(
     val from: BaseImageSettings,
@@ -157,6 +184,8 @@ internal fun JibSettingsValues.toBuild(
         packaged = containerizingMode == ContainerizingModeSetting.Packaged,
         allowInsecureRegistries = allowInsecureRegistries,
         workDir = outputDir,
+        applicationCacheDir = moduleCacheDir(outputDir, moduleName),
+        toOrigin = targetOrigin(to.image, moduleVersion),
         outputPaths = OutputPaths(
             digest = outputPaths.digest ?: defaultOutputs.digest,
             imageId = outputPaths.imageId ?: defaultOutputs.imageId,

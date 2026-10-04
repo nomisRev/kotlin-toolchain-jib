@@ -11,8 +11,12 @@ import io.ktor.toolchain.jib.OutputPaths
 import io.ktor.toolchain.jib.RegistryCredentials
 import io.ktor.toolchain.jib.containerize
 import io.ktor.toolchain.jib.defaultBaseImage
+import io.ktor.toolchain.jib.describeConfig
 import io.ktor.toolchain.jib.extraDirectoriesOrDefault
+import io.ktor.toolchain.jib.moduleCacheDir
+import io.ktor.toolchain.jib.repositoryNameOf
 import io.ktor.toolchain.jib.requirePushTarget
+import io.ktor.toolchain.jib.targetOrigin
 import io.ktor.toolchain.jib.targetReference
 import org.jetbrains.amper.plugins.Classpath
 import org.jetbrains.amper.plugins.CompilationArtifact
@@ -50,7 +54,7 @@ fun buildImage(
         .containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
 
-/** `publishImageToLocalRegistry`: builds the image into the local Docker daemon. */
+/** `publishImageToLocalRegistry` (also `loadImage`): builds the image into the local Docker daemon. No registry is involved. */
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun publishImageToLocalRegistry(
     @Input runtimeClasspath: Classpath,
@@ -75,7 +79,7 @@ fun publishImageToLocalRegistry(
 ) {
     ImageSettingsValues(jreVersion, from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-        .containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment))
+        .containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "./kotlin do runDocker")
 }
 
 /** `publishImage`: builds the image and pushes it to `docker.to.image`, which is required. */
@@ -134,14 +138,16 @@ fun runDocker(
 
     val build = ImageSettingsValues(jreVersion, from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment))
+    build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "starting it with docker run (below)")
 
     if (environment.missing.isNotEmpty()) {
         println("Warning: not set on this machine, so not passed to the container: ${environment.missing.entries.joinToString { (container, host) -> "$host (for $container)" }}")
     }
 
+    val containerName = repositoryNameOf(moduleName)
     val dockerRun = dockerRunCommand(
         executable = dockerClient.executable ?: "docker",
+        name = containerName,
         image = build.to.reference,
         portMappings = runPorts(run.ports),
         runEnvironment = environment.values,
@@ -151,7 +157,47 @@ fun runDocker(
     process.environment().putAll(dockerClient.environment)
     process.environment().putAll(dockerRun.environment)
     val exitCode = process.start().waitFor()
-    check(exitCode == 0) { "'docker run' exited with code $exitCode" }
+    check(exitCode == 0) {
+        "'docker run' exited with code $exitCode. If the name '$containerName' is in use, stop that container first: docker rm -f $containerName"
+    }
+}
+
+/** `imageConfig`: prints the resolved image configuration and the `runDocker` command. Needs neither Docker nor network access. */
+@TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
+fun imageConfig(
+    @Input runtimeClasspath: Classpath,
+    @Input jar: CompilationArtifact,
+    @Input classes: CompilationArtifact,
+    @Input resources: ModuleSources,
+    @Input extraDirectory: Path,
+    jreVersion: Int?,
+    from: BaseImageSettings,
+    to: TargetImageSettings,
+    container: ContainerSettings,
+    @Input extraDirectories: ExtraDirectoriesSettings,
+    dockerClient: DockerClientSettings,
+    @Output outputPaths: OutputPathsSettings,
+    allowInsecureRegistries: Boolean,
+    containerizingMode: ContainerizingModeSetting,
+    run: RunSettings,
+    moduleName: String,
+    moduleVersion: String?,
+    moduleJdkVersion: Int,
+    moduleJavaRelease: Int?,
+    @Output outputDir: Path,
+) {
+    val build = ImageSettingsValues(jreVersion, from, to, container, extraDirectories, outputPaths, allowInsecureRegistries, containerizingMode)
+        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+    println(build.describeConfig())
+    val runCommand = dockerRunCommand(
+        executable = dockerClient.executable ?: "docker",
+        name = repositoryNameOf(moduleName),
+        image = build.to.reference,
+        portMappings = runPorts(run.ports),
+        runEnvironment = (run.environment.keys + run.environmentFromHost.keys).associateWith { "" }, // names only
+    )
+    println("runDocker  ${runCommand.command.joinToString(" ")}")
+    if (to.image == null) println("Note: 'publishImage' needs 'docker.to.image'; the other tasks use the reference above.")
 }
 
 internal data class RunEnvironment(
@@ -203,12 +249,14 @@ internal data class DockerRun(
  */
 internal fun dockerRunCommand(
     executable: String = "docker",
+    name: String? = null,
     image: String,
     portMappings: List<String>,
     runEnvironment: Map<String, String>,
 ): DockerRun {
     val command = buildList {
         addAll(listOf(executable, "run", "--rm"))
+        name?.let { addAll(listOf("--name", it)) }
         portMappings.forEach { addAll(listOf("-p", it)) }
         runEnvironment.keys.forEach { addAll(listOf("-e", it)) }
         add(image)
@@ -297,6 +345,8 @@ internal fun ImageSettingsValues.toBuild(
         packaged = containerizingMode == ContainerizingModeSetting.Packaged,
         allowInsecureRegistries = allowInsecureRegistries,
         workDir = outputDir,
+        applicationCacheDir = moduleCacheDir(outputDir, moduleName),
+        toOrigin = targetOrigin(to.image, moduleVersion),
         outputPaths = OutputPaths(
             digest = outputPaths.digest ?: defaultOutputs.digest,
             imageId = outputPaths.imageId ?: defaultOutputs.imageId,

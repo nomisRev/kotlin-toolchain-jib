@@ -52,6 +52,19 @@ class DefaultsTest {
     }
 
     @Test
+    fun `the origin note says where the name and tag came from`() {
+        assertEquals("name from the module, tag from settings.publishing.version", targetOrigin(null, "1.0.1"))
+        assertEquals("latest: no settings.publishing.version", targetOrigin("docker.io/me/app", null))
+        assertEquals(null, targetOrigin("docker.io/me/app:rc1", "1.0.1"))
+    }
+
+    @Test
+    fun `image tasks of a module share one layer cache next to their output directories`() {
+        val buildTasks = java.nio.file.Path.of("build/tasks")
+        assertEquals(buildTasks.resolve("_auth-demo_jib-cache"), moduleCacheDir(buildTasks.resolve("_auth-demo_buildImage@ktor-plugin"), "auth-demo"))
+    }
+
+    @Test
     fun `pushing without a target fails with an example`() {
         val error = assertFailsWith<IllegalArgumentException> { requirePushTarget(null, "Auth Demo", "docker.to.image") }
         assertContains(error.message!!, "'docker.to.image'")

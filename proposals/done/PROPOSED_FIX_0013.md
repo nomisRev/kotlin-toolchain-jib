@@ -166,3 +166,29 @@ The earlier proposals already call `log.warn`. This gives that call a single imp
 - **`imageConfig` / `jibConfig`** take the same parameters as `buildImage` / `jibBuildTar`: 19 lines per task in `plugin.yaml` since 0011. They need no network, so they can skip `extraDirectories`' `@Input` only if the Toolchain allows an un-annotated `Path`-holding parameter, which it doesn't (verified for 0011). Copy the block as is.
 - **Redaction:** also never print `run.environment` or `run.environmentFromHost` values. Names only, as `runDocker` already does.
 - **The cache:** set `applicationCacheDir` in both `toBuild`s. `buildImage` is now skipped when nothing changed (see 0014), so a cache outside the task's `@Output` directory doesn't affect avoidance either way.
+
+## Implementation (2026-10-04)
+
+- **Summary:** `jib-plugin/src/Report.kt`. `JibBuild.containerize(target, nextStep)` prints `describe(...)` before the build and `describeResult(...)` after.
+  - `Image` carries the origin note from `targetOrigin` (new `JibBuild.toOrigin`).
+  - `Entrypoint` is the one Jib writes, taken from the build plan.
+  - `Push auth` appears only for registry pushes, and describes the credential source by name.
+  - Tarball paths are relative to the working directory, which is the project root under `./kotlin`; otherwise absolute.
+- **Config commands:** `imageConfig` (ktor-plugin, also prints the `runDocker` command with variable names only) and `jibConfig` (jib-plugin). `JibBuild.describeConfig()` builds the plan without resolving base credentials, so it needs no Docker, network or token.
+- **`loadImage`:** a second command for `publishImageToLocalRegistry`.
+- **Cache:** `JibBuild.applicationCacheDir`, set by both plugins to `moduleCacheDir(outputDir, moduleName)` = `build/tasks/_<module>_jib-cache`.
+- **Logging:** Jib's `WARN` events print as `Warning: …`, `ERROR` goes to stderr, `LIFECYCLE` stays as is. No separate logger object, since the plugins already prefix their own warnings.
+- **`runDocker`:**
+  - `--name <repositoryNameOf(module)>`;
+  - on a non-zero exit, the error names `docker rm -f <name>` for a name clash.
+  - The "listen on 0.0.0.0" heuristic is not done.
+- **Tests:**
+  - `jib-plugin/test/ReportTest.kt`: no values in the output, relative tar path, `docker load` and `docker run` hints, Docker client name.
+  - `DefaultsTest`: `targetOrigin`, `moduleCacheDir`.
+  - `DockerTest`: container name, cache and origin in `toBuild`.
+  - 67 plugin tests pass.
+- **Checked by hand with auth-demo:**
+  - `imageConfig` printed the resolved configuration and the `runDocker` command.
+  - `buildImage`: printed the relative tarball path, and the `docker load -i '…'` command it printed worked when pasted.
+  - `loadImage`: produced the same digest (`sha256:476e4d68…`), reused `build/tasks/_auth-demo_jib-cache` and suggested `./kotlin do runDocker`.
+  - `runDocker`: started a container named `auth-demo`, and `/health` answered.

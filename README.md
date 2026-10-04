@@ -10,16 +10,23 @@ From `avans-college`:
 
 ```sh
 ./kotlin check
+# Print the resolved image configuration (no Docker or network needed)
+./kotlin do imageConfig
 ./kotlin do buildImage
-# Optional: load the image into Docker Desktop
-./kotlin do publishImageToLocalRegistry
+# Optional: load the image into the local Docker daemon (Ktor Gradle name: publishImageToLocalRegistry)
+./kotlin do loadImage
+./kotlin do runDocker
 # Publish when ready (external registry write)
 ./kotlin do publishImage
 ```
 
+Every build prints what it builds (image and where its name and tag came from, base image, platform, entrypoint) and, afterwards, the digest, where the image went and what to do next: a pasteable `docker load` command for a tarball, `./kotlin do runDocker` after `loadImage`, and `<image>@<digest>` after a push. Environment variables and credentials appear by name only. `runDocker` names the container after the module (`docker ps` shows `auth-demo`).
+
+All image tasks of a module share one Jib layer cache, `build/tasks/_<module>_jib-cache`, so switching between `buildImage`, `loadImage` and `publishImage` only rebuilds changed layers.
+
 The explicit task form is `./kotlin task :auth-demo:buildImage@ktor-plugin`. `buildImage` writes `build/tasks/_auth-demo_buildImage@ktor-plugin/jib-image.tar` with this wrapper. That is this task's output, not a promised stable compiler artifact directory.
 
-The app enables Ktor's task facade. Jib's standalone commands (`jib`, `jibDockerBuild`, `jibBuildTar`) require enabling `jib-plugin` on a consuming module. See [auth-demo: Docker Hub and Render](../auth-demo/README.md#docker-hub-and-render) for credentials and Render runtime configuration.
+The app enables Ktor's task facade. Jib's standalone commands (`jib`, `jibDockerBuild`, `jibBuildTar`, and `jibConfig` to print the configuration) require enabling `jib-plugin` on a consuming module. See [auth-demo: Docker Hub and Render](../auth-demo/README.md#docker-hub-and-render) for credentials and Render runtime configuration.
 
 ## One configuration shape
 

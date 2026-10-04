@@ -88,12 +88,39 @@ tasks:
       moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
 
+  imageConfig:
+    action: !io.ktor.toolchain.imageConfig
+      runtimeClasspath: ${module.runtimeClasspath}
+      jar: ${module.jar}
+      classes: ${module.classes}
+      resources: ${module.resources}
+      extraDirectory: ${module.rootDir}/jib
+      jreVersion: ${pluginSettings.docker.jreVersion}
+      from: ${pluginSettings.docker.from}
+      to: ${pluginSettings.docker.to}
+      container: ${pluginSettings.docker.container}
+      extraDirectories: ${pluginSettings.docker.extraDirectories}
+      dockerClient: ${pluginSettings.docker.dockerClient}
+      outputPaths: ${pluginSettings.docker.outputPaths}
+      allowInsecureRegistries: ${pluginSettings.docker.allowInsecureRegistries}
+      containerizingMode: ${pluginSettings.docker.containerizingMode}
+      run: ${pluginSettings.docker.run}
+      moduleName: ${module.name}
+      moduleVersion: ${module.settings.publishing.version}
+      moduleJdkVersion: ${module.settings.jvm.jdk.version}
+      moduleJavaRelease: ${module.settings.jvm.release}
+      outputDir: ${taskOutputDir}
+
 commands:
   - name: buildImage
     performedBy: buildImage
   - name: publishImageToLocalRegistry
     performedBy: publishImageToLocalRegistry
+  - name: loadImage                     # what publishImageToLocalRegistry does: load into the local Docker daemon
+    performedBy: publishImageToLocalRegistry
   - name: publishImage
     performedBy: publishImage
   - name: runDocker
     performedBy: runDocker
+  - name: imageConfig
+    performedBy: imageConfig

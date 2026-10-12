@@ -1,5 +1,6 @@
 # PROPOSED_FIX_0014: Decide when image tasks rerun, and keep base images fresh on purpose
 
+**Status:** closed / finalized (Automatic avoidance retained for local tarball tasks to optimize build latency; base image freshness and pinning documented in KDoc and README)
 **Priority:** P3 (correctness of incremental builds; reproducibility policy)
 **Touches:** `plugins/jib-plugin/src/Jib.kt`, `plugins/ktor-plugin/src/Docker.kt`, both `settings.kt` KDocs, `plugins/README.md`
 **Depends on:** 0013 (the cache moves out of the task output directory, which removes one hypothesis)

@@ -44,6 +44,7 @@ abstract class TempDirTest {
     fun jibBuild(
         dependencies: List<Path> = emptyList(),
         appJar: Path = jar("module/app.jar", mainClass = "app.MainKt"),
+        application: JibApplicationConfig = JibApplicationConfig(),
         container: JibContainerConfig = JibContainerConfig(),
         targetJavaVersion: Int = 21,
         extraDirectories: List<ExtraDirectory> = emptyList(),
@@ -59,6 +60,7 @@ abstract class TempDirTest {
         // `scratch` needs no registry: building the plan, and even a tar, works offline.
         from = JibImage("scratch"),
         to = JibImage("test/image"),
+        application = application,
         container = container,
         extraDirectories = extraDirectories,
         permissions = permissions,

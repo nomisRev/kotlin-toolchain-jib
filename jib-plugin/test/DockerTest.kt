@@ -1,9 +1,6 @@
-package io.ktor.toolchain
+package io.ktor.toolchain.jib
 
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
-import io.ktor.toolchain.jib.ExtraDirectory
-import io.ktor.toolchain.jib.ModuleOutputs
-import io.ktor.toolchain.jib.RegistryCredentials
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createTempDirectory
@@ -14,7 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** `runDocker` (0004) and the `docker` settings mapping onto the shared Jib engine (0011, 0012). */
+/** `runDocker` and the `jib` settings mapping onto the shared Jib engine (0004, 0011, 0012, 0023). */
 class DockerTest {
 
     // 0004: dockerRunCommand
@@ -89,12 +86,12 @@ class DockerTest {
         val error = assertFailsWith<IllegalArgumentException> {
             resolveRunEnvironment(environment = mapOf("X" to "1"), environmentFromHost = mapOf("X" to "X")) { "2" }
         }
-        assertContains(error.message!!, "'docker.run.environment' and 'docker.run.environmentFromHost'")
+        assertContains(error.message!!, "'run.environment' and 'run.environmentFromHost'")
     }
 
-    // The `docker` settings mapping
+    // The settings mapping
 
-    private val tmp: Path = createTempDirectory("ktor-plugin-test")
+    private val tmp: Path = createTempDirectory("jib-docker-test")
 
     @AfterTest
     fun deleteTmp() {
@@ -104,15 +101,14 @@ class DockerTest {
     private val module = ModuleOutputs(emptyList(), Path.of("app.jar"), Path.of("classes"), emptyList())
 
     private fun values(
-        jreVersion: Int? = null,
         from: BaseImageSettings = baseImage(),
         to: TargetImageSettings = targetImage(),
+        application: ApplicationSettings = applicationSettings(),
         container: ContainerSettings = containerSettings(),
         extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
-        containerizingMode: ContainerizingModeSetting = ContainerizingModeSetting.Exploded,
-    ) = ImageSettingsValues(jreVersion, from, to, container, extraDirectories, outputPaths(), allowInsecureRegistries = false, containerizingMode)
+    ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries = false)
 
-    private fun ImageSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
+    private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
         toBuild(module, tmp.resolve("jib"), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
 
     @Test
@@ -139,21 +135,21 @@ class DockerTest {
     }
 
     @Test
-    fun `jreVersion picks the base image and release sets the target Java version`() {
-        val build = values(jreVersion = 25).build(moduleJdkVersion = 25, moduleJavaRelease = 21)
+    fun `from javaVersion picks the base image and release sets the target Java version`() {
+        val build = values(from = baseImage(javaVersion = 25)).build(moduleJdkVersion = 25, moduleJavaRelease = 21)
 
         assertEquals("eclipse-temurin:25-jre", build.from.reference)
         assertEquals(21, build.targetJavaVersion)
     }
 
     @Test
-    fun `a JRE older than the release is rejected`() {
+    fun `a Java version older than the release is rejected`() {
         val error = assertFailsWith<IllegalArgumentException> {
-            values(jreVersion = 17).build(moduleJdkVersion = 25, moduleJavaRelease = 21)
+            values(from = baseImage(javaVersion = 17)).build(moduleJdkVersion = 25, moduleJavaRelease = 21)
         }
-        assertContains(error.message!!, "JRE 17")
+        assertContains(error.message!!, "Java 17")
         assertContains(error.message!!, "Java 21")
-        assertContains(error.message!!, "'docker.jreVersion'")
+        assertContains(error.message!!, "'from.javaVersion'")
     }
 
     @Test
@@ -189,20 +185,22 @@ class DockerTest {
     @Test
     fun `container settings and packaged mode are passed through`() {
         val build = values(
-            container = containerSettings(
+            application = applicationSettings(
                 jvmFlags = listOf("-XX:MaxRAMPercentage=75"),
+                mode = ApplicationModeSetting.Packaged,
+            ),
+            container = containerSettings(
                 environment = mapOf("HOST" to "0.0.0.0"),
                 user = "1000:1000",
                 format = ImageFormatSetting.OCI,
             ),
-            containerizingMode = ContainerizingModeSetting.Packaged,
         ).build()
 
-        assertEquals(listOf("-XX:MaxRAMPercentage=75"), build.container.jvmFlags)
+        assertEquals(listOf("-XX:MaxRAMPercentage=75"), build.application.jvmFlags)
         assertEquals(mapOf("HOST" to "0.0.0.0"), build.container.environment)
         assertEquals("1000:1000", build.container.user)
         assertEquals(ImageFormat.OCI, build.container.format)
-        assertTrue(build.packaged)
+        assertEquals(ApplicationModeSetting.Packaged, build.application.mode)
     }
 
     @Test
@@ -213,14 +211,52 @@ class DockerTest {
         assertEquals(listOf(ExtraDirectory(tmp.resolve("jib"))), values().build().extraDirectories)
         assertEquals(emptyList(), values(extraDirectories = extraDirectoriesSettings(paths = emptyList())).build().extraDirectories)
     }
+
+    @Test
+    fun `entrypoint validations enforce command consistency`() {
+        assertFailsWith<IllegalArgumentException> {
+            values(
+                container = containerSettings(
+                    entrypoint = entrypointSettings(mode = EntrypointModeSetting.Generated, command = listOf("sh")),
+                ),
+            ).build()
+        }
+
+        assertFailsWith<IllegalArgumentException> {
+            values(
+                container = containerSettings(
+                    entrypoint = entrypointSettings(mode = EntrypointModeSetting.Inherit, command = listOf("sh")),
+                ),
+            ).build()
+        }
+
+        assertFailsWith<IllegalArgumentException> {
+            values(
+                container = containerSettings(
+                    entrypoint = entrypointSettings(mode = EntrypointModeSetting.Custom, command = emptyList()),
+                ),
+            ).build()
+        }
+
+        assertFailsWith<IllegalArgumentException> {
+            values(
+                application = applicationSettings(jvmFlags = listOf("-Xmx64m")),
+                container = containerSettings(
+                    entrypoint = entrypointSettings(mode = EntrypointModeSetting.Custom, command = listOf("sh")),
+                ),
+            ).build()
+        }
+    }
 }
 
 private fun baseImage(
     image: String? = null,
+    javaVersion: Int? = null,
     auth: AuthSettings? = null,
     platforms: List<PlatformSettings> = emptyList(),
 ) = object : BaseImageSettings {
     override val image = image
+    override val javaVersion = javaVersion
     override val auth = auth
     override val credHelper: CredHelperSettings? = null
     override val platforms = platforms
@@ -234,28 +270,63 @@ private fun platform(os: String, architecture: String) = object : PlatformSettin
 private fun targetImage(
     image: String? = null,
     tags: List<String> = emptyList(),
+    auth: AuthSettings? = null,
     credHelper: CredHelperSettings? = null,
 ) = object : TargetImageSettings {
     override val image = image
     override val tags = tags
-    override val auth: AuthSettings? = null
+    override val auth = auth
     override val credHelper = credHelper
 }
 
-private fun containerSettings(
+private fun applicationSettings(
+    layout: ApplicationLayoutSetting = ApplicationLayoutSetting.Jvm,
+    mode: ApplicationModeSetting = ApplicationModeSetting.Exploded,
+    root: String = "/app",
+    mainClass: String? = null,
     jvmFlags: List<String> = emptyList(),
-    environment: Map<String, String> = emptyMap(),
-    user: String? = null,
-    format: ImageFormatSetting = ImageFormatSetting.Docker,
-) = object : ContainerSettings {
-    override val mainClass: String? = null
+    extraClasspath: List<String> = emptyList(),
+) = object : ApplicationSettings {
+    override val layout = layout
+    override val mode = mode
+    override val root = root
+    override val mainClass = mainClass
     override val jvmFlags = jvmFlags
-    override val args: List<String>? = null
-    override val entrypoint: List<String>? = null
+    override val extraClasspath = extraClasspath
+}
+
+private fun containerSettings(
+    args: List<String>? = null,
+    entrypoint: EntrypointSettings? = null,
+    environment: Map<String, String> = emptyMap(),
+    ports: List<String> = emptyList(),
+    volumes: List<String> = emptyList(),
+    labels: Map<String, String> = emptyMap(),
+    user: String? = null,
+    workingDirectory: String? = null,
+    format: ImageFormatSetting = ImageFormatSetting.Docker,
+    filesModificationTime: String = "EPOCH_PLUS_SECOND",
+    creationTime: String = "EPOCH",
+) = object : ContainerSettings {
+    override val args = args
+    override val entrypoint = entrypoint
     override val environment = environment
+    override val ports = ports
+    override val volumes = volumes
+    override val labels = labels
     override val user = user
-    override val workingDirectory: String? = null
+    override val workingDirectory = workingDirectory
     override val format = format
+    override val filesModificationTime = filesModificationTime
+    override val creationTime = creationTime
+}
+
+private fun entrypointSettings(
+    mode: EntrypointModeSetting? = null,
+    command: List<String> = emptyList(),
+) = object : EntrypointSettings {
+    override val mode = mode
+    override val command = command
 }
 
 private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {

@@ -1,5 +1,7 @@
 # PROPOSED_FIX_0010: Classify project dependencies without guessing the build layout
 
+**Status:** open; coordinate with [0023](PROPOSED_FIX_0023.md) plan extraction, without adding public layer-classification settings
+
 **Priority:** P3 (affects layer caching only; the image is still correct)
 **Touches:** `plugins/jib-plugin/src/JibBuild.kt`
 **Depends on:** 0007 (the classpath no longer depends on which layer a JAR is in), 0008 (step 1 tells you what local-module entries look like)

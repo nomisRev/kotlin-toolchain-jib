@@ -1,10 +1,10 @@
-# Local Ktor and Jib plugins
+# Local Jib plugin
 
-Copied from `~/Developer/ktor-amper/ktor-sample/{ktor-plugin,jib-plugin}`. The source plugins are unchanged; their original project is not modified. The formatter plugin is omitted.
+The Jib plugin provides first-class container image creation for Kotlin Toolchain modules using Google Jib Core. The API consolidation defined in [0023](proposals/PROPOSED_FIX_0023.md) is implemented.
 
-`ktor-plugin` ports Ktor's container tasks and depends on `jib-plugin` for Jib Core image assembly. This is not a port of every Gradle feature. `libs.versions.toml` pins Jib Core 0.28.2, and the root wrapper pins Kotlin Toolchain 0.12.2.
+`libs.versions.toml` pins Jib Core 0.28.2, and the root wrapper pins Kotlin Toolchain 0.12.2.
 
-Read root `project.yaml` for registration, `auth-demo/module.yaml` for enablement, then `ktor-plugin/plugin.yaml`, `ktor-plugin/src/Docker.kt` and `jib-plugin/src/JibBuild.kt`. Tasks receive the module's typed artifacts rather than guessing build output paths.
+Read root `project.yaml` for registration, `auth-demo/module.yaml` for enablement, then `plugins/jib-plugin/plugin.yaml` and `plugins/jib-plugin/src/JibBuild.kt`. Tasks receive the module's typed artifacts rather than guessing build output paths.
 
 From `avans-college`:
 
@@ -13,7 +13,7 @@ From `avans-college`:
 # Print the resolved image configuration (no Docker or network needed)
 ./kotlin do imageConfig
 ./kotlin do buildImage
-# Optional: load the image into the local Docker daemon (Ktor Gradle name: publishImageToLocalRegistry)
+# Load the image into the local Docker daemon
 ./kotlin do loadImage
 ./kotlin do runDocker
 # Publish when ready (external registry write)
@@ -24,48 +24,45 @@ Every build prints what it builds (image and where its name and tag came from, b
 
 All image tasks of a module share one Jib layer cache, `build/tasks/_<module>_jib-cache`, so switching between `buildImage`, `loadImage` and `publishImage` only rebuilds changed layers.
 
-The explicit task form is `./kotlin task :auth-demo:buildImage@ktor-plugin`. `buildImage` writes `build/tasks/_auth-demo_buildImage@ktor-plugin/jib-image.tar` with this wrapper. That is this task's output, not a promised stable compiler artifact directory.
+The explicit task form is `./kotlin task :auth-demo:buildImage@jib-plugin`. `buildImage` writes `build/tasks/_auth-demo_buildImage@jib-plugin/jib-image.tar` with this wrapper. That is this task's output, not a promised stable compiler artifact directory.
 
-The app enables Ktor's task facade. Jib's standalone commands (`jib`, `jibDockerBuild`, `jibBuildTar`, and `jibConfig` to print the configuration) require enabling `jib-plugin` on a consuming module. See [auth-demo: Docker Hub and Render](../auth-demo/README.md#docker-hub-and-render) for credentials and Render runtime configuration.
+See [auth-demo: Docker Hub and Render](../auth-demo/README.md#docker-hub-and-render) for credentials and Render runtime configuration.
 
-## One configuration shape
+## Configuration schema
 
-`ktor-plugin`'s `docker` block uses the same keys as the `jib-plugin` settings, which mirror the Jib Gradle `jib { }` extension: `from`, `to`, `container`, `extraDirectories`, `dockerClient`, `outputPaths`, `allowInsecureRegistries` and `containerizingMode`. It adds two keys of its own:
+The `jib-plugin` settings configure image creation: `from`, `to`, `application`, `container`, `extraDirectories`, `dockerClient`, `outputPaths`, `allowInsecureRegistries`, and `run`.
 
-- `jreVersion`: picks the default base image `eclipse-temurin:<jreVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `jreVersion` passes the check and fails at runtime.
-- `run.environment` and `run.environmentFromHost` names may not start with `DOCKER_`: their values reach the container through the `docker` CLI's environment.
-- `run`: only for the container `runDocker` starts. `ports` (`docker run -p` strings, default `8080:8080`, `[]` for none), `environment`, and `environmentFromHost` (container variable name to host variable name, for secrets).
-
-A `docker` block without `jreVersion` and `run`, moved under `jib-plugin`, builds the same image. The Toolchain can't share settings types between plugins, so `ktor-plugin/src/settings.kt` holds copies of jib-plugin's interfaces; change both together.
+- `from.javaVersion`: picks the default base image `eclipse-temurin:<javaVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `javaVersion` passes the check and fails at runtime.
+- `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
+- `container`: runtime container configuration including arguments (`args`), entrypoint (`mode: generated | inherit | custom`), environment, exposed ports, volumes, labels, user, working directory, and format (`docker` or `oci`).
+- `run`: only for the container `runDocker` starts. `ports` (`docker run -p` strings, default `8080:8080`, `[]` for none), `environment`, and `environmentFromHost` (container variable name to host variable name, for secrets). `run.environment` and `run.environmentFromHost` names may not start with `DOCKER_`: their values reach the container through the `docker` CLI's environment.
 
 ```yaml
 plugins:
-  ktor-plugin:
+  jib-plugin:
     enabled: true
-    docker:
-      to:
-        image: docker.io/<user>/<repository>
-      container:
-        environment: { HOST: 0.0.0.0 }
-        jvmFlags: [-XX:MaxRAMPercentage=75]
-      run:
-        environmentFromHost: { JWT_SECRET: JWT_SECRET }
+    to:
+      image: docker.io/<user>/<repository>
+    application:
+      jvmFlags: [-XX:MaxRAMPercentage=75]
+    container:
+      environment: { HOST: 0.0.0.0 }
+    run:
+      environmentFromHost: { JWT_SECRET: JWT_SECRET }
 ```
 
 ## Image name and tag
 
-Both plugins resolve the target the same way:
+Target image reference resolution:
 
 1. `to.image` with a tag or digest is used as is.
 2. Otherwise the tag is `settings.publishing.version`, or `latest` when the module has no version.
 3. Without `to.image`, the image is named after the module, e.g. `auth-demo:1.0.1`.
 4. `to.tags` adds tags. `latest` is not added on top of a version tag unless listed.
 5. A digest in `to.image` is rejected: a target's digest is only known after the build.
-6. Pushing (`publishImage`, `jib`) requires `to.image`.
+6. Pushing (`publishImage`) requires `to.image`.
 
 This follows the Jib Gradle plugin, with one difference: Jib tags an untagged `to.image` `latest`, and Gradle builds interpolate `project.version` into it themselves. `module.yaml` can't interpolate, so the version is applied for you.
-
-Differences from the Ktor Gradle plugin: the default image name is the module name instead of `ktor-docker-image`; `latest` is not updated implicitly; the Ktor tasks also pick up the module's `jib/` folder as extra files (set `extraDirectories.paths: []` to opt out).
 
 ## Registry credentials
 

@@ -37,10 +37,10 @@ class JibSettingsTest : TempDirTest() {
     private fun values(
         from: BaseImageSettings = baseImage(),
         to: TargetImageSettings = targetImage(),
+        application: ApplicationSettings = applicationSettings(),
         container: ContainerSettings = containerSettings(),
         extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
-        containerizingMode: ContainerizingModeSetting = ContainerizingModeSetting.Exploded,
-    ) = JibSettingsValues(from, to, container, extraDirectories, outputPaths(), allowInsecureRegistries = false, containerizingMode)
+    ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries = false)
 
     private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
         toBuild(runtimeClasspath, jar, classes, resources, tmp.resolve("jib"), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
@@ -54,7 +54,7 @@ class JibSettingsTest : TempDirTest() {
         assertEquals(25, build.targetJavaVersion)
         assertEquals(tmp.resolve("out/jib-image.digest"), build.outputPaths.digest)
         assertEquals(ImageFormat.Docker, build.container.format)
-        assertTrue(!build.packaged)
+        assertEquals(ApplicationModeSetting.Exploded, build.application.mode)
     }
 
     @Test
@@ -98,37 +98,76 @@ class JibSettingsTest : TempDirTest() {
     }
 
     @Test
-    fun `container settings and packaged mode are passed through`() {
+    fun `application and container settings are passed through`() {
         val build = values(
-            container = containerSettings(mainClass = "app.Main", entrypoint = listOf("sh")),
-            containerizingMode = ContainerizingModeSetting.Packaged,
+            application = applicationSettings(mainClass = "app.Main", mode = ApplicationModeSetting.Packaged),
+            container = containerSettings(entrypoint = entrypointSettings(mode = EntrypointModeSetting.Custom, command = listOf("sh"))),
         ).build()
 
-        assertEquals("app.Main", build.container.mainClass)
-        assertEquals(listOf("sh"), build.container.entrypoint)
-        assertTrue(build.packaged)
+        assertEquals("app.Main", build.application.mainClass)
+        assertEquals(listOf("sh"), build.container.entrypoint.command)
+        assertEquals(EntrypointMode.Custom, build.container.entrypoint.mode)
+        assertEquals(ApplicationModeSetting.Packaged, build.application.mode)
         assertNull(build.container.user)
     }
 }
 
 private fun baseImage(image: String? = null) = object : BaseImageSettings {
     override val image = image
+    override val javaVersion: Int? = null
     override val auth: AuthSettings? = null
     override val credHelper: CredHelperSettings? = null
+    override val platforms: List<PlatformSettings> = emptyList()
 }
 
 private fun targetImage(image: String? = null, auth: AuthSettings? = null) = object : TargetImageSettings {
     override val image = image
+    override val tags: List<String> = emptyList()
     override val auth = auth
     override val credHelper: CredHelperSettings? = null
 }
 
-private fun containerSettings(mainClass: String? = null, entrypoint: List<String>? = null) = object : ContainerSettings {
+private fun applicationSettings(
+    layout: ApplicationLayoutSetting = ApplicationLayoutSetting.Jvm,
+    mode: ApplicationModeSetting = ApplicationModeSetting.Exploded,
+    root: String = "/app",
+    mainClass: String? = null,
+    jvmFlags: List<String> = emptyList(),
+    extraClasspath: List<String> = emptyList(),
+) = object : ApplicationSettings {
+    override val layout = layout
+    override val mode = mode
+    override val root = root
     override val mainClass = mainClass
-    override val args: List<String>? = null
+    override val jvmFlags = jvmFlags
+    override val extraClasspath = extraClasspath
+}
+
+private fun containerSettings(
+    args: List<String>? = null,
+    entrypoint: EntrypointSettings? = null,
+    user: String? = null,
+    workingDirectory: String? = null,
+) = object : ContainerSettings {
+    override val args = args
     override val entrypoint = entrypoint
-    override val user: String? = null
-    override val workingDirectory: String? = null
+    override val environment: Map<String, String> = emptyMap()
+    override val ports: List<String> = emptyList()
+    override val volumes: List<String> = emptyList()
+    override val labels: Map<String, String> = emptyMap()
+    override val user = user
+    override val workingDirectory = workingDirectory
+    override val format: ImageFormatSetting = ImageFormatSetting.Docker
+    override val filesModificationTime: String = "EPOCH_PLUS_SECOND"
+    override val creationTime: String = "EPOCH"
+}
+
+private fun entrypointSettings(
+    mode: EntrypointModeSetting? = null,
+    command: List<String> = emptyList(),
+) = object : EntrypointSettings {
+    override val mode = mode
+    override val command = command
 }
 
 private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {

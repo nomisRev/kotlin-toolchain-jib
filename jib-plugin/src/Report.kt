@@ -24,7 +24,7 @@ fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = b
         row("Labels", container.labels.keys.joinToString().ifEmpty { "none" })
         row("Extra dirs", extraDirectories.joinToString { "${it.from} -> ${it.into}" }.ifEmpty { "none" })
         row("User", container.user ?: "base image default")
-        row("Mode", if (packaged) "packaged (JAR)" else "exploded (classes and resources)")
+        row("Mode", if (application.mode == ApplicationModeSetting.Packaged) "packaged (JAR)" else "exploded (classes and resources)")
     }
 }.trimEnd()
 

@@ -7,16 +7,16 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Main class (0006), placement-based classpath and argument files (0007), missing entries (0008), Java 9+ argfile (0016). */
+/** Main class (0006), placement-based classpath and argument files (0007), missing entries (0008), Java 9+ argfile (0016), entrypoint modes (0023). */
 class EntrypointTest : TempDirTest() {
 
-    // 0006
+    // 0006, 0023
 
     @Test
     fun `custom entrypoint works with a JAR without Main-Class`() {
         val plan = jibBuild(
             appJar = jar("module/lib.jar"),
-            container = JibContainerConfig(entrypoint = listOf("/bin/sh", "-c", "echo ok")),
+            container = JibContainerConfig(entrypoint = JibEntrypoint(EntrypointMode.Custom, listOf("/bin/sh", "-c", "echo ok"))),
         ).plan()
 
         assertEquals(listOf("/bin/sh", "-c", "echo ok"), plan.entrypoint)
@@ -29,6 +29,7 @@ class EntrypointTest : TempDirTest() {
         val error = assertFailsWith<IllegalArgumentException> { jibBuild(appJar = jar("module/lib.jar")).plan() }
 
         assertContains(error.message!!, "No main class in lib.jar")
+        assertContains(error.message!!, "application.mainClass")
         assertContains(error.message!!, "settings.jvm.mainClass")
         assertContains(error.message!!, "main.kt")
     }
@@ -42,8 +43,8 @@ class EntrypointTest : TempDirTest() {
     }
 
     @Test
-    fun `container mainClass overrides the manifest`() {
-        val plan = jibBuild(container = JibContainerConfig(mainClass = "other.Main")).plan()
+    fun `application mainClass overrides the manifest`() {
+        val plan = jibBuild(application = JibApplicationConfig(mainClass = "other.Main")).plan()
 
         assertEquals("other.Main", plan.entrypoint!!.last())
         assertEquals("other.Main", plan.contentOf("/app/jib-main-class-file"))
@@ -55,7 +56,7 @@ class EntrypointTest : TempDirTest() {
         assertEquals("app.MainKt", mainClassOf(jar("app.jar", mainClass = "app.MainKt")))
     }
 
-    // 0007
+    // 0007, 0023
 
     @Test
     fun `expanded classpath follows Jib's renaming when JAR names collide, in classpath order`() {
@@ -64,7 +65,6 @@ class EntrypointTest : TempDirTest() {
         val plan = jibBuild(
             dependencies = listOf(a, b),
             targetJavaVersion = 8,
-            container = JibContainerConfig(expandClasspathDependencies = true),
         ).plan()
 
         val classpath = plan.entrypoint!!.let { it[it.indexOf("-cp") + 1] }.split(":")
@@ -91,18 +91,43 @@ class EntrypointTest : TempDirTest() {
     }
 
     @Test
-    fun `custom entrypoint only warns about jvmFlags and still fills the argument files`() {
+    fun `custom entrypoint still fills the argument files`() {
         val plan = jibBuild(
-            container = JibContainerConfig(
-                entrypoint = listOf("sh"),
-                jvmFlags = listOf("-Xmx64m"),
+            application = JibApplicationConfig(
                 mainClass = "custom.Main",
                 extraClasspath = listOf("/extra"),
+            ),
+            container = JibContainerConfig(
+                entrypoint = JibEntrypoint(EntrypointMode.Custom, listOf("sh")),
             ),
         ).plan()
 
         assertEquals("custom.Main", plan.contentOf("/app/jib-main-class-file"))
         assertTrue(plan.contentOf("/app/jib-classpath-file").startsWith("/extra:"))
+    }
+
+    @Test
+    fun `inherit entrypoint leaves entrypoint null so base image ENTRYPOINT is inherited`() {
+        val plan = jibBuild(
+            container = JibContainerConfig(
+                entrypoint = JibEntrypoint(EntrypointMode.Inherit),
+            ),
+        ).plan()
+
+        assertNull(plan.entrypoint)
+        plan.entry("/app/jib-classpath-file")
+    }
+
+    @Test
+    fun `container args unset inherits base CMD, empty list clears, list replaces`() {
+        val unsetPlan = jibBuild(container = JibContainerConfig(args = null)).plan()
+        assertNull(unsetPlan.cmd)
+
+        val clearedPlan = jibBuild(container = JibContainerConfig(args = emptyList())).plan()
+        assertEquals(emptyList<String>(), clearedPlan.cmd)
+
+        val replacedPlan = jibBuild(container = JibContainerConfig(args = listOf("--server.port=9090"))).plan()
+        assertEquals(listOf("--server.port=9090"), replacedPlan.cmd)
     }
 
     // 0008
@@ -129,15 +154,8 @@ class EntrypointTest : TempDirTest() {
     }
 
     @Test
-    fun `Java 8 keeps the libs wildcard unless expansion is on`() {
-        val plan = jibBuild(dependencies = listOf(jar("lib/dep.jar")), targetJavaVersion = 8).plan()
-
-        assertEquals(listOf("java", "-cp", "/app/classes:/app/libs/*", "app.MainKt"), plan.entrypoint)
-    }
-
-    @Test
     fun `jvmFlags go before -cp in the default entrypoint`() {
-        val plan = jibBuild(container = JibContainerConfig(jvmFlags = listOf("-Xmx64m"))).plan()
+        val plan = jibBuild(application = JibApplicationConfig(jvmFlags = listOf("-Xmx64m"))).plan()
 
         assertEquals(listOf("java", "-Xmx64m", "-cp", "@/app/jib-classpath-file", "app.MainKt"), plan.entrypoint)
     }

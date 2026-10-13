@@ -5,49 +5,54 @@ import org.jetbrains.amper.plugins.EnumValue
 import java.nio.file.Path
 
 /**
- * Mirrors the `jib { }` extension of the Jib Gradle plugin.
- *
- * Gradle-only options (`skaffold`, `pluginExtensions`, `configurationName`) have no Kotlin Toolchain equivalent.
- * `auth.password` is replaced by `auth.passwordFromHost`, which names a host environment variable instead of holding the secret.
+ * Canonical image settings for the Jib plugin.
  */
 @Configurable
 interface JibSettings {
-    /** The base image (`jib.from`). */
+    /** The base image (`from`). */
     val from: BaseImageSettings
 
-    /** The target image (`jib.to`). */
+    /** The target image (`to`). */
     val to: TargetImageSettings
 
-    /** The container configuration (`jib.container`). */
+    /** The application packaging and runtime settings (`application`). */
+    val application: ApplicationSettings
+
+    /** The container configuration (`container`). */
     val container: ContainerSettings
 
-    /** Extra files added to the image root (`jib.extraDirectories`). */
+    /** Extra files added to the image root (`extraDirectories`). */
     val extraDirectories: ExtraDirectoriesSettings
 
-    /** The Docker client used by `jibDockerBuild` (`jib.dockerClient`). */
+    /** The Docker client used by `loadImage` and `runDocker` (`dockerClient`). */
     val dockerClient: DockerClientSettings
 
-    /** Where image metadata is written (`jib.outputPaths`). Defaults to the task output directory. */
+    /** Where image metadata is written (`outputPaths`). Defaults to the task output directory. */
     val outputPaths: OutputPathsSettings
 
-    /** Allow pushing to and pulling from registries over plain HTTP (`jib.allowInsecureRegistries`). */
+    /** Allow pushing to and pulling from registries over plain HTTP (`allowInsecureRegistries`). */
     val allowInsecureRegistries: Boolean
         get() = false
 
-    /** Whether to add the application as class/resource directories or as its JAR (`jib.containerizingMode`). */
-    val containerizingMode: ContainerizingModeSetting
-        get() = ContainerizingModeSetting.Exploded
+    /** The container `runDocker` starts. Nothing here is stored in the image. */
+    val run: RunSettings
 }
 
 @Configurable
 interface BaseImageSettings {
     /**
-     * The base image reference. Defaults to `eclipse-temurin:<jdk>-jre` for the module JDK version.
+     * The base image reference. Defaults to `eclipse-temurin:<javaVersion>-jre` for the module JDK version.
      *
      * - Tag only (`eclipse-temurin:25-jre`): every build picks up the latest patch release. Fresh, not reproducible.
      * - Pinned (`eclipse-temurin:25-jre@sha256:…`): reproducible builds. Update the digest on purpose (Renovate, Dependabot).
      */
     val image: String?
+
+    /**
+     * The Java version of the image: picks the default base image `eclipse-temurin:<javaVersion>-jre`, and tells the
+     * check against `settings.jvm.release` what a custom [image] provides. Defaults to the module JDK version.
+     */
+    val javaVersion: Int?
 
     /** Credentials used to pull the base image. */
     val auth: AuthSettings?
@@ -63,7 +68,7 @@ interface BaseImageSettings {
 @Configurable
 interface TargetImageSettings {
     /**
-     * The target image reference, e.g. `docker.io/<user>/<repository>`. Defaults to the module name; required by `jib`.
+     * The target image reference, e.g. `docker.io/<user>/<repository>`. Defaults to the module name; required by `publishImage`.
      * Without a tag, the tag is the module version (`settings.publishing.version`), or `latest` without one.
      */
     val image: String?
@@ -110,7 +115,19 @@ interface PlatformSettings {
 }
 
 @Configurable
-interface ContainerSettings {
+interface ApplicationSettings {
+    /** Application layout: `jvm` (default). */
+    val layout: ApplicationLayoutSetting
+        get() = ApplicationLayoutSetting.Jvm
+
+    /** Packaging mode: `exploded` (default) or `packaged`. */
+    val mode: ApplicationModeSetting
+        get() = ApplicationModeSetting.Exploded
+
+    /** Root directory of the application in the image. Defaults to `/app` for JVM layout. */
+    val root: String
+        get() = "/app"
+
     /** The main class. Defaults to the main class configured or detected by the Kotlin Toolchain. */
     val mainClass: String?
 
@@ -118,30 +135,31 @@ interface ContainerSettings {
     val jvmFlags: List<String>
         get() = emptyList()
 
-    /** Program arguments (the image `CMD`). */
+    /** Paths in the container prepended to the computed classpath. */
+    val extraClasspath: List<String>
+        get() = emptyList()
+}
+
+enum class ApplicationLayoutSetting {
+    @EnumValue("jvm") Jvm,
+}
+
+enum class ApplicationModeSetting {
+    @EnumValue("exploded") Exploded,
+    @EnumValue("packaged") Packaged,
+}
+
+@Configurable
+interface ContainerSettings {
+    /** Program arguments (the image `CMD`). Unset inherits base CMD, `[]` clears, a list replaces. */
     val args: List<String>?
 
-    /**
-     * Replaces the default `java` entrypoint; `jvmFlags` is then ignored, with a warning. `mainClass` and the classpath
-     * settings still fill `/app/jib-main-class-file` and `/app/jib-classpath-file`, which the entrypoint can use:
-     * `[sh, -c, 'exec java $JAVA_OPTS -cp @/app/jib-classpath-file @/app/jib-main-class-file']`.
-     */
-    val entrypoint: List<String>?
+    /** The container entrypoint configuration. */
+    val entrypoint: EntrypointSettings?
 
     /** Environment variables set in the image. */
     val environment: Map<String, String>
         get() = emptyMap()
-
-    /** Paths in the container prepended to the computed classpath. */
-    val extraClasspath: List<String>
-        get() = emptyList()
-
-    /**
-     * Java 8 only: list every dependency JAR on the classpath instead of the `libs` directory wildcard, which keeps the
-     * classpath order. From Java 9 the JARs are always listed, in `/app/jib-classpath-file`, so this has no effect (as in Jib).
-     */
-    val expandClasspathDependencies: Boolean
-        get() = false
 
     /** Exposed ports, such as `8080`, `8080/udp` or `1000-1003`. */
     val ports: List<String>
@@ -154,10 +172,6 @@ interface ContainerSettings {
     /** Image labels. */
     val labels: Map<String, String>
         get() = emptyMap()
-
-    /** Root directory of the application in the image. */
-    val appRoot: String
-        get() = "/app"
 
     /** The user (and optionally group) the container runs as. */
     val user: String?
@@ -176,6 +190,22 @@ interface ContainerSettings {
     /** Image creation time: `EPOCH`, `USE_CURRENT_TIMESTAMP` or an ISO 8601 date-time. */
     val creationTime: String
         get() = "EPOCH"
+}
+
+@Configurable
+interface EntrypointSettings {
+    /** Entrypoint mode: `generated`, `inherit`, or `custom`. Defaults to `generated` for JVM layout. */
+    val mode: EntrypointModeSetting?
+
+    /** Command for `custom` mode only. */
+    val command: List<String>
+        get() = emptyList()
+}
+
+enum class EntrypointModeSetting {
+    @EnumValue("generated") Generated,
+    @EnumValue("inherit") Inherit,
+    @EnumValue("custom") Custom,
 }
 
 @Configurable
@@ -223,16 +253,28 @@ interface OutputPathsSettings {
     val imageId: Path?
     val imageJson: Path?
 
-    /** Output of `jibBuildTar`. */
+    /** Output of `buildImage`. */
     val tar: Path?
 }
 
-enum class ContainerizingModeSetting {
-    @EnumValue("exploded") Exploded,
-    @EnumValue("packaged") Packaged,
+@Configurable
+interface RunSettings {
+    /** `docker run -p` mappings such as `8081:8080` or `5000:5000/udp`. Unset: `8080:8080`. `[]`: none. */
+    val ports: List<String>?
+
+    /** Set on the `runDocker` container only, never stored in the image. Committed with `module.yaml`, so no secrets. */
+    val environment: Map<String, String>
+        get() = emptyMap()
+
+    /**
+     * Container variable name to host variable name, forwarded by `runDocker`, e.g. `DB_PASSWORD: AVANS_DB_PASSWORD`.
+     * Use the same name on both sides to forward as is (`JWT_SECRET: JWT_SECRET`). The way to pass secrets.
+     */
+    val environmentFromHost: Map<String, String>
+        get() = emptyMap()
 }
 
 enum class ImageFormatSetting {
-    @EnumValue("Docker") Docker,
-    @EnumValue("OCI") OCI,
+    @EnumValue("docker") Docker,
+    @EnumValue("oci") OCI,
 }

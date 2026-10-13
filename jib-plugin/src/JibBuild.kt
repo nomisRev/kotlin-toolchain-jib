@@ -57,18 +57,33 @@ data class ExtraDirectory(
     val excludes: List<String> = emptyList(),
 )
 
-data class JibContainerConfig(
+enum class EntrypointMode {
+    Generated,
+    Inherit,
+    Custom,
+}
+
+data class JibEntrypoint(
+    val mode: EntrypointMode = EntrypointMode.Generated,
+    val command: List<String> = emptyList(),
+)
+
+data class JibApplicationConfig(
+    val layout: ApplicationLayoutSetting = ApplicationLayoutSetting.Jvm,
+    val mode: ApplicationModeSetting = ApplicationModeSetting.Exploded,
+    val root: String = "/app",
     val mainClass: String? = null,
     val jvmFlags: List<String> = emptyList(),
-    val args: List<String>? = null,
-    val entrypoint: List<String>? = null,
-    val environment: Map<String, String> = emptyMap(),
     val extraClasspath: List<String> = emptyList(),
-    val expandClasspathDependencies: Boolean = false,
+)
+
+data class JibContainerConfig(
+    val args: List<String>? = null,
+    val entrypoint: JibEntrypoint = JibEntrypoint(),
+    val environment: Map<String, String> = emptyMap(),
     val ports: List<String> = emptyList(),
     val volumes: List<String> = emptyList(),
     val labels: Map<String, String> = emptyMap(),
-    val appRoot: String = "/app",
     val user: String? = null,
     val workingDirectory: String? = null,
     val format: ImageFormat = ImageFormat.Docker,
@@ -92,10 +107,10 @@ data class JibBuild(
     val to: JibImage,
     val tags: List<String> = emptyList(),
     val platforms: List<Pair<String, String>> = emptyList(),
+    val application: JibApplicationConfig = JibApplicationConfig(),
     val container: JibContainerConfig = JibContainerConfig(),
     val extraDirectories: List<ExtraDirectory> = emptyList(),
     val permissions: Map<String, String> = emptyMap(),
-    val packaged: Boolean = false,
     val allowInsecureRegistries: Boolean = false,
     /** Directory for the JVM argument files and default image metadata outputs. */
     val workDir: Path,
@@ -162,9 +177,8 @@ fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibConta
 }
 
 internal fun JibBuild.containerBuilder(): JibContainerBuilder {
-    val appRoot = AbsoluteUnixPath.get(container.appRoot)
+    val appRoot = AbsoluteUnixPath.get(application.root)
     val filesModificationTime = parseFilesModificationTime(container.filesModificationTime)
-    if (container.entrypoint != null) warnIgnoredJavaSettings()
 
     // Layer like the Jib Gradle plugin: dependencies, snapshot dependencies, project dependencies, then the module.
     val dependencies = runtimeDependencies()
@@ -182,7 +196,7 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
         .addSnapshotDependencies(snapshotDependencies)
         .addProjectDependencies(projectDependencies)
         .apply {
-            if (packaged) {
+            if (application.mode == ApplicationModeSetting.Packaged) {
                 addToClasspath(module.jar)
             } else {
                 // The Kotlin Toolchain copies resources into the classes directory; keep them in their own layer like Jib.
@@ -200,9 +214,13 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
     val mainClass = mainClassOrNull()
 
     return builder.apply {
-        setEntrypoint(container.entrypoint ?: javaEntrypoint(appRoot, classpath, mainClass))
+        when (container.entrypoint.mode) {
+            EntrypointMode.Generated -> setEntrypoint(javaEntrypoint(appRoot, classpath, mainClass))
+            EntrypointMode.Custom -> setEntrypoint(container.entrypoint.command)
+            EntrypointMode.Inherit -> setEntrypoint(null as List<String>?)
+        }
         addFileEntriesLayer(jvmArgFilesLayer(appRoot, classpath, mainClass, filesModificationTime))
-        setProgramArguments(container.args)
+        container.args?.let { setProgramArguments(it) }
         setEnvironment(container.environment)
         setExposedPorts(container.ports.flatMap(::parsePorts).toSet())
         setVolumes(container.volumes.map(AbsoluteUnixPath::get).toSet())
@@ -234,16 +252,16 @@ private fun JibBuild.runtimeDependencies(): List<Path> {
 }
 
 /** `null` when there is none, which is fine for a custom entrypoint; only the default `java` entrypoint requires one. */
-private fun JibBuild.mainClassOrNull(): String? = container.mainClass ?: mainClassOf(module.jar)
+private fun JibBuild.mainClassOrNull(): String? = application.mainClass ?: mainClassOf(module.jar)
 
 /** Like Jib: from Java 9, `-cp @<appRoot>/jib-classpath-file`, so the listed JARs keep their order without a long command line. */
 private fun JibBuild.javaEntrypoint(appRoot: AbsoluteUnixPath, classpath: List<String>, mainClass: String?): List<String> {
     requireNotNull(mainClass) {
-        "No main class in ${module.jar.fileName}: set 'settings.jvm.mainClass' in module.yaml, or put the top-level `main` " +
+        "No main class in ${module.jar.fileName}: set 'application.mainClass' in module.yaml, 'settings.jvm.mainClass', or put the top-level `main` " +
             "function in a file named main.kt in 'src' (the Kotlin Toolchain convention)"
     }
     val classpathArgument = if (targetJavaVersion >= 9) "@${appRoot.resolve(CLASSPATH_FILE)}" else classpath.joinToString(":")
-    return listOf("java") + container.jvmFlags + listOf("-cp", classpathArgument, mainClass)
+    return listOf("java") + application.jvmFlags + listOf("-cp", classpathArgument, mainClass)
 }
 
 private const val CLASSPATH_FILE = "jib-classpath-file"
@@ -265,19 +283,15 @@ private fun JibContainerBuilder.placementOf(sources: List<Path>): Map<Path, Abso
 }
 
 private fun JibBuild.javaClasspath(appRoot: AbsoluteUnixPath, dependencies: Map<Path, AbsoluteUnixPath>): List<String> = buildList {
-    addAll(container.extraClasspath)
-    if (packaged) {
+    addAll(application.extraClasspath)
+    if (application.mode == ApplicationModeSetting.Packaged) {
         add("${appRoot.resolve("classpath")}/*")
     } else {
         if (module.resourceDirectories.any { it.isDirectory() }) add(appRoot.resolve("resources").toString())
         add(appRoot.resolve("classes").toString())
     }
-    // Like Jib: list every JAR from Java 9 (it goes in a file, so length doesn't matter); `libs/*` has no defined order.
-    when {
-        dependencies.isEmpty() -> Unit
-        targetJavaVersion >= 9 || container.expandClasspathDependencies -> dependencies.values.forEach { add(it.toString()) }
-        else -> add("${appRoot.resolve("libs")}/*")
-    }
+    // Enumerate dependencies in resolved order on every supported Java version
+    dependencies.values.forEach { add(it.toString()) }
 }
 
 /**
@@ -302,11 +316,6 @@ private fun JibBuild.jvmArgFilesLayer(
         Files.deleteIfExists(mainClassFile)
     }
     return builder.build()
-}
-
-/** Only `jvmFlags` has no effect at all: the other Java settings still shape the JVM argument files. */
-private fun JibBuild.warnIgnoredJavaSettings() {
-    if (container.jvmFlags.isNotEmpty()) println("Warning: 'container.entrypoint' is set, so 'container.jvmFlags' is ignored")
 }
 
 /**

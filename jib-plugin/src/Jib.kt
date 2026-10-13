@@ -11,7 +11,7 @@ import org.jetbrains.amper.plugins.TaskAction
 import java.nio.file.Path
 
 /** `buildImage`: builds the image into a tarball, by default `<outputDir>/jib-image.tar`. */
-@TaskAction
+@TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun buildImage(
     @Input runtimeClasspath: Classpath,
     @Input jar: CompilationArtifact,
@@ -84,10 +84,10 @@ fun publishImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    requirePushTarget(to.image, moduleName, "to.image")
-    JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-        .containerize(JibTarget.Registry)
+    requirePushTarget(build.resolvedExplicitToImage, moduleName, "to.image")
+    build.containerize(JibTarget.Registry)
 }
 
 /** `runDocker`: builds the image into the local Docker daemon and runs it with `docker run`. */
@@ -175,7 +175,7 @@ fun imageConfig(
         runEnvironment = (run.environment.keys + run.environmentFromHost.keys).associateWith { "" }, // names only
     )
     println("runDocker  ${runCommand.command.joinToString(" ")}")
-    if (to.image == null) println("Note: 'publishImage' needs 'to.image'; the other tasks use the reference above.")
+    if (build.resolvedExplicitToImage == null) println("Note: 'publishImage' needs 'to.image'; the other tasks use the reference above.")
 }
 
 internal data class RunEnvironment(
@@ -264,6 +264,7 @@ internal fun JibSettingsValues.toBuild(
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
     outputDir: Path,
+    overrides: JibOverrides? = parseJibOverrides(),
 ): JibBuild = toBuild(
     ModuleOutputs(runtimeClasspath.resolvedFiles, jar.artifact, classes.artifact, resources.sourceDirectories),
     defaultExtraDirectory,
@@ -272,6 +273,7 @@ internal fun JibSettingsValues.toBuild(
     moduleJdkVersion,
     moduleJavaRelease,
     outputDir,
+    overrides,
 )
 
 internal fun JibSettingsValues.toBuild(
@@ -282,25 +284,47 @@ internal fun JibSettingsValues.toBuild(
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
     outputDir: Path,
+    overrides: JibOverrides? = parseJibOverrides(),
 ): JibBuild {
     val targetJavaVersion = moduleJavaRelease ?: moduleJdkVersion
-    val fromImage = if (from.image == null) {
-        val imageJavaVersion = from.javaVersion ?: moduleJdkVersion
+    val resolvedFromImage = overrides?.fromImage ?: from.image
+    val resolvedJavaVersion = overrides?.fromJavaVersion ?: from.javaVersion
+
+    val fromImage = if (resolvedFromImage == null) {
+        val imageJavaVersion = resolvedJavaVersion ?: moduleJdkVersion
         require(imageJavaVersion >= targetJavaVersion) {
             "You're trying to build an image with Java $imageJavaVersion while the module targets Java $targetJavaVersion. " +
                 "Set 'from.javaVersion' to at least $targetJavaVersion or lower 'settings.jvm.release'."
         }
         defaultBaseImage(imageJavaVersion)
     } else {
-        val declaredJavaVersion = from.javaVersion
-        if (declaredJavaVersion != null) {
-            require(declaredJavaVersion >= targetJavaVersion) {
-                "You're trying to build an image with Java $declaredJavaVersion while the module targets Java $targetJavaVersion. " +
+        if (resolvedJavaVersion != null) {
+            require(resolvedJavaVersion >= targetJavaVersion) {
+                "You're trying to build an image with Java $resolvedJavaVersion while the module targets Java $targetJavaVersion. " +
                     "Set 'from.javaVersion' to at least $targetJavaVersion or lower 'settings.jvm.release'."
             }
         }
-        from.image!!
+        resolvedFromImage
     }
+
+    val fromOrigin = when {
+        overrides?.fromImage != null -> "from JIB_OVERRIDES"
+        overrides?.fromJavaVersion != null && from.image == null -> "from JIB_OVERRIDES"
+        else -> null
+    }
+
+    val (resolvedPlatforms, platformsOrigin) = when {
+        overrides?.fromPlatforms != null -> overrides.fromPlatforms to "from JIB_OVERRIDES"
+        else -> from.platforms.map { it.os to it.architecture } to null
+    }
+
+    val (resolvedJvmFlags, jvmFlagsOrigin) = when {
+        overrides?.applicationJvmFlags != null -> overrides.applicationJvmFlags to "JIB_OVERRIDES"
+        application.jvmFlags.isNotEmpty() -> application.jvmFlags to "module.yaml"
+        else -> emptyList<String>() to null
+    }
+
+    val resolvedAllowInsecureRegistries = overrides?.allowInsecureRegistries ?: allowInsecureRegistries
 
     val entrypointConfig = container.entrypoint
     val entrypointMode = entrypointConfig?.mode ?: EntrypointModeSetting.Generated
@@ -325,25 +349,48 @@ internal fun JibSettingsValues.toBuild(
     }
 
     if (entrypointMode != EntrypointModeSetting.Generated) {
-        require(application.jvmFlags.isEmpty()) {
+        require(resolvedJvmFlags.isEmpty()) {
             "JVM flags ('application.jvmFlags') cannot be configured with entrypoint mode '${entrypointMode.name.lowercase()}'; use mode 'generated' or include JVM flags in the custom command"
         }
     }
+
+    val resolvedExplicitToImage = overrides?.toImage ?: to.image
+    val resolvedTags = overrides?.toTags ?: to.tags
+
+    val toRef = targetReference(resolvedExplicitToImage, moduleName, moduleVersion)
+
+    val toOrigin = buildString {
+        val imageOrigin = when {
+            overrides?.toImage != null -> {
+                if (hasTag(overrides.toImage)) "from JIB_OVERRIDES"
+                else {
+                    val tag = if (moduleVersion.isNullOrBlank()) "latest: no settings.publishing.version" else "tag from settings.publishing.version"
+                    "name from JIB_OVERRIDES, $tag"
+                }
+            }
+            else -> targetOrigin(to.image, moduleVersion)
+        }
+        if (imageOrigin != null) append(imageOrigin)
+        if (overrides?.toTags != null) {
+            if (isNotEmpty()) append(", ")
+            append("tags from JIB_OVERRIDES")
+        }
+    }.takeIf { it.isNotEmpty() }
 
     val defaultOutputs = OutputPaths(outputDir)
     return JibBuild(
         module = module,
         targetJavaVersion = targetJavaVersion,
         from = JibImage(fromImage, credentials(from.auth, from.credHelper)),
-        to = JibImage(targetReference(to.image, moduleName, moduleVersion), credentials(to.auth, to.credHelper)),
-        tags = to.tags,
-        platforms = from.platforms.map { it.os to it.architecture },
+        to = JibImage(toRef, credentials(to.auth, to.credHelper)),
+        tags = resolvedTags,
+        platforms = resolvedPlatforms,
         application = JibApplicationConfig(
             layout = application.layout,
             mode = application.mode,
             root = application.root,
             mainClass = application.mainClass,
-            jvmFlags = application.jvmFlags,
+            jvmFlags = resolvedJvmFlags,
             extraClasspath = application.extraClasspath,
         ),
         container = JibContainerConfig(
@@ -374,10 +421,14 @@ internal fun JibSettingsValues.toBuild(
             defaultExtraDirectory,
         ),
         permissions = extraDirectories.permissions,
-        allowInsecureRegistries = allowInsecureRegistries,
+        allowInsecureRegistries = resolvedAllowInsecureRegistries,
         workDir = outputDir,
         applicationCacheDir = moduleCacheDir(outputDir, moduleName),
-        toOrigin = targetOrigin(to.image, moduleVersion),
+        toOrigin = toOrigin,
+        fromOrigin = fromOrigin,
+        platformsOrigin = platformsOrigin,
+        jvmFlagsOrigin = jvmFlagsOrigin,
+        resolvedExplicitToImage = resolvedExplicitToImage,
         outputPaths = OutputPaths(
             digest = outputPaths.digest ?: defaultOutputs.digest,
             imageId = outputPaths.imageId ?: defaultOutputs.imageId,

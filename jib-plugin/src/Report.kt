@@ -11,10 +11,10 @@ import java.nio.file.Path
 /** The plan: image, base, platform, entrypoint. [target] `null` describes the configuration without a destination. */
 fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = buildString {
     row("Image", (listOf(to.reference) + tags.map { "+$it" }).joinToString(" ") + toOrigin?.let { "  ($it)" }.orEmpty())
-    row("Base", from.reference)
+    row("Base", from.reference + fromOrigin?.let { "  ($it)" }.orEmpty())
     row("Java", "$targetJavaVersion (module target)")
-    row("Platform", platforms.ifEmpty { listOf("linux" to "amd64") }.joinToString { (os, architecture) -> "$os/$architecture" })
-    row("Entrypoint", entrypoint?.joinToString(" ") ?: "none")
+    row("Platform", platforms.ifEmpty { listOf("linux" to "amd64") }.joinToString { (os, architecture) -> "$os/$architecture" } + platformsOrigin?.let { "  ($it)" }.orEmpty())
+    row("Entrypoint", describeEntrypoint(entrypoint))
     container.args?.let { row("Args", it.joinToString(" ")) }
     if (target == null || target == JibTarget.Registry) row("Push auth", to.credentials.describe())
     if (target == null) {
@@ -25,8 +25,21 @@ fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = b
         row("Extra dirs", extraDirectories.joinToString { "${it.from} -> ${it.into}" }.ifEmpty { "none" })
         row("User", container.user ?: "base image default")
         row("Mode", if (application.mode == ApplicationModeSetting.Packaged) "packaged (JAR)" else "exploded (classes and resources)")
+        if (application.jvmFlags.isNotEmpty()) {
+            row("JVM flags", "configured in ${jvmFlagsOrigin ?: "module.yaml"}  (values hidden)")
+        }
     }
 }.trimEnd()
+
+private fun JibBuild.describeEntrypoint(entrypoint: List<String>?): String {
+    if (entrypoint == null) return "none"
+    if (container.entrypoint.mode == EntrypointMode.Generated && application.jvmFlags.isNotEmpty()) {
+        val cpIndex = entrypoint.indexOf("-cp")
+        val suffix = if (cpIndex != -1) " " + entrypoint.subList(cpIndex, entrypoint.size).joinToString(" ") else ""
+        return "java (JVM flags from ${jvmFlagsOrigin ?: "module.yaml"})$suffix"
+    }
+    return entrypoint.joinToString(" ")
+}
 
 /** The result: digest, where the image went, and what to do next. Paths are relative to the working directory when below it. */
 fun JibBuild.describeResult(container: JibContainer, target: JibTarget, nextStep: String? = null, workingDir: Path = Path.of("").toAbsolutePath()): String =

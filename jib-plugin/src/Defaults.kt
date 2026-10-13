@@ -61,6 +61,6 @@ fun extraDirectoriesOrDefault(paths: List<ExtraDirectory>?, defaultDirectory: ja
     paths ?: listOfNotNull(defaultDirectory.takeIf { java.nio.file.Files.isDirectory(it) }?.let(::ExtraDirectory))
 
 /** The tag sits in the last path segment; a `:` before it is a registry port (`localhost:5000/app`). */
-private fun hasTag(reference: String): Boolean = ':' in reference.substringAfterLast('/')
+internal fun hasTag(reference: String): Boolean = ':' in reference.substringAfterLast('/')
 
 private val TAG = Regex("""[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}""")

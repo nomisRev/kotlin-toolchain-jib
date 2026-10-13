@@ -119,6 +119,10 @@ data class JibBuild(
     val applicationCacheDir: Path = workDir.resolve("cache"),
     /** How [to] was derived (see [targetOrigin]), shown in the build summary. */
     val toOrigin: String? = null,
+    val fromOrigin: String? = null,
+    val platformsOrigin: String? = null,
+    val jvmFlagsOrigin: String? = null,
+    val resolvedExplicitToImage: String? = null,
 )
 
 data class OutputPaths(

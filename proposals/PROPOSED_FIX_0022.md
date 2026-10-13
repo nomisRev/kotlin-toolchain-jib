@@ -1,6 +1,6 @@
 # PROPOSED_FIX_0022: Add one structured CI override mechanism
 
-**Status:** planned; revised after API review; not implemented
+**Status:** implemented
 **Priority:** P2
 **Touches:** Jib configuration resolution, task execution avoidance, reporting and tests
 **Depends on:** [0023](PROPOSED_FIX_0023.md)

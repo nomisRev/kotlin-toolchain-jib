@@ -14,7 +14,7 @@ data class TarEntry(val name: String, val mode: Int, val isDirectory: Boolean, v
  */
 class ImageTar(private val files: Map<String, ByteArray>) {
     val config: String get() = files.getValue(Regex("\"Config\":\"([^\"]+)\"").find(manifest)!!.groupValues[1]).decodeToString()
-    private val manifest: String get() = files.getValue("manifest.json").decodeToString()
+    val manifest: String get() = files.getValue("manifest.json").decodeToString()
 
     /** Every entry of every layer, keyed by absolute path in the image. */
     val layerEntries: Map<String, TarEntry> by lazy {

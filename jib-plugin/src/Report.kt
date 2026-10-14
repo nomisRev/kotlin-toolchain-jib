@@ -13,7 +13,11 @@ fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = b
     row("Image", (listOf(to.reference) + tags.map { "+$it" }).joinToString(" ") + toOrigin?.let { "  ($it)" }.orEmpty())
     row("Base", from.reference + fromOrigin?.let { "  ($it)" }.orEmpty())
     row("Java", "$targetJavaVersion (module target)")
-    row("Platform", platforms.ifEmpty { listOf("linux" to "amd64") }.joinToString { (os, architecture) -> "$os/$architecture" } + platformsOrigin?.let { "  ($it)" }.orEmpty())
+    if (platforms.size > 1) {
+        row("Platforms", platforms.joinToString { "$it" } + " (multi-platform registry output)" + platformsOrigin?.let { "  ($it)" }.orEmpty())
+    } else {
+        row("Platform", (platforms.singleOrNull()?.toString() ?: "linux/amd64") + platformsOrigin?.let { "  ($it)" }.orEmpty())
+    }
     row("Entrypoint", describeEntrypoint(entrypoint))
     container.args?.let { row("Args", it.joinToString(" ")) }
     if (target == null || target == JibTarget.Registry) row("Push auth", to.credentials.describe())

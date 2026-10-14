@@ -8,7 +8,7 @@ data class JibOverrides(
     val toTags: List<String>? = null,
     val fromImage: String? = null,
     val fromJavaVersion: Int? = null,
-    val fromPlatforms: List<Pair<String, String>>? = null,
+    val fromPlatforms: List<JibPlatform>? = null,
     val allowInsecureRegistries: Boolean? = null,
     val applicationJvmFlags: List<String>? = null,
 )
@@ -35,7 +35,7 @@ fun parseJibOverridesJson(json: String): JibOverrides {
     var toTags: List<String>? = null
     var fromImage: String? = null
     var fromJavaVersion: Int? = null
-    var fromPlatforms: List<Pair<String, String>>? = null
+    var fromPlatforms: List<JibPlatform>? = null
     var allowInsecureRegistries: Boolean? = null
     var applicationJvmFlags: List<String>? = null
 
@@ -101,7 +101,7 @@ fun parseJibOverridesJson(json: String): JibOverrides {
                                         else -> throw IllegalArgumentException("Unknown or unsupported field in JIB_OVERRIDES platform: 'from.platforms.$pKey'")
                                     }
                                 }
-                                os to arch
+                                JibPlatform(os, arch)
                             }
                         }
                         else -> throw IllegalArgumentException("Unknown or unsupported field in JIB_OVERRIDES: 'from.$fromKey'")

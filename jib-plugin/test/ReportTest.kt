@@ -24,8 +24,18 @@ class ReportTest : TempDirTest() {
         assertContains(config, "java -cp @/app/jib-classpath-file app.MainKt")
         assertContains(config, "JWT_SECRET  (names only)")
         assertContains(config, "username 'me', token from host variable \$DOCKERHUB_TOKEN")
-        assertContains(config, "linux/amd64")
+        assertContains(config, "Platform   linux/amd64")
         assertFalse("s3cr3t-value" in config)
+    }
+
+    @Test
+    fun `multi-platform configuration reports Platforms with multi-platform registry output hint`() {
+        val multiBuild = build().copy(
+            platforms = listOf(JibPlatform("linux", "amd64"), JibPlatform("linux", "arm64")),
+            platformsOrigin = "from JIB_OVERRIDES",
+        )
+        val config = multiBuild.describeConfig()
+        assertContains(config, "Platforms  linux/amd64, linux/arm64 (multi-platform registry output)  (from JIB_OVERRIDES)")
     }
 
     @Test

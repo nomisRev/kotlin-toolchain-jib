@@ -173,7 +173,7 @@ class OverridesTest : TempDirTest() {
         assertEquals("registry.example.com/team/service:sha-123", build.to.reference)
         assertEquals(listOf("pr-42", "v1.2,build.3"), build.tags)
         assertEquals("custom-base:latest", build.from.reference)
-        assertEquals(listOf("linux" to "arm64"), build.platforms)
+        assertEquals(listOf(JibPlatform("linux", "arm64")), build.platforms)
         assertTrue(build.allowInsecureRegistries)
         assertEquals(listOf("-Xmx512m", "-Dmessage=hello world, welcome!"), build.application.jvmFlags)
         assertEquals("from JIB_OVERRIDES, tags from JIB_OVERRIDES", build.toOrigin)
@@ -182,7 +182,7 @@ class OverridesTest : TempDirTest() {
     }
 
     @Test
-    fun `empty lists clear tags and jvmFlags and reset platforms`() {
+    fun `empty lists clear tags and jvmFlags and reset platforms to default`() {
         val json = """
             {
               "to": {"tags": []},
@@ -199,10 +199,36 @@ class OverridesTest : TempDirTest() {
         ).build(overrides = parsed)
 
         assertEquals(emptyList(), build.tags)
-        assertEquals(emptyList(), build.platforms) // empty resolves to default linux/amd64 in plan
+        assertEquals(listOf(JibPlatform("linux", "amd64")), build.platforms)
         assertEquals(emptyList(), build.application.jvmFlags)
         assertEquals("tags from JIB_OVERRIDES", build.toOrigin)
         assertEquals("from JIB_OVERRIDES", build.platformsOrigin)
+    }
+
+    @Test
+    fun `overrides deduplicate platforms and reject blank platform fields`() {
+        val parsed = parseJibOverridesJson("""
+            {
+              "from": {
+                "platforms": [
+                  {"os": "linux", "architecture": "arm64"},
+                  {"os": "linux", "architecture": "arm64"}
+                ]
+              }
+            }
+        """.trimIndent())
+        val build = values().build(overrides = parsed)
+        assertEquals(listOf(JibPlatform("linux", "arm64")), build.platforms)
+
+        val errBlankOs = assertFailsWith<IllegalArgumentException> {
+            parseJibOverridesJson("""{"from": {"platforms": [{"os": "  "}]}}""")
+        }
+        assertContains(errBlankOs.message!!, "cannot be blank")
+
+        val errBlankArch = assertFailsWith<IllegalArgumentException> {
+            parseJibOverridesJson("""{"from": {"platforms": [{"architecture": ""}]}}""")
+        }
+        assertContains(errBlankArch.message!!, "cannot be blank")
     }
 
     @Test

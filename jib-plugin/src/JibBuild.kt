@@ -37,6 +37,18 @@ import kotlin.io.path.writeText
  * `@Configurable` settings can't be shared between plugins, so each plugin maps its own settings onto this model.
  */
 
+data class JibPlatform(
+    val os: String = "linux",
+    val architecture: String = "amd64",
+) {
+    init {
+        require(os.isNotBlank()) { "Platform 'os' cannot be blank" }
+        require(architecture.isNotBlank()) { "Platform 'architecture' cannot be blank" }
+    }
+
+    override fun toString(): String = "$os/$architecture"
+}
+
 data class RegistryCredentials(
     val username: String? = null,
     /** Name of the host environment variable holding the password; read when the build runs. */
@@ -106,7 +118,7 @@ data class JibBuild(
     val from: JibImage,
     val to: JibImage,
     val tags: List<String> = emptyList(),
-    val platforms: List<Pair<String, String>> = emptyList(),
+    val platforms: List<JibPlatform> = listOf(JibPlatform("linux", "amd64")),
     val application: JibApplicationConfig = JibApplicationConfig(),
     val container: JibContainerConfig = JibContainerConfig(),
     val extraDirectories: List<ExtraDirectory> = emptyList(),
@@ -151,10 +163,26 @@ fun mainClassOf(jar: Path): String? = JarFile(jar.toFile()).use { file ->
 }
 
 /**
+ * Validates that at most one platform is configured for operations that do not support multi-platform outputs.
+ */
+fun JibBuild.requireSinglePlatform(operationName: String) {
+    require(platforms.size <= 1) {
+        val platformsStr = platforms.joinToString { "$it" }
+        "Building multiple platforms ($platformsStr) is not supported by '$operationName'. " +
+            "Local and tarball outputs require a single platform; use 'publishImage' to push multi-platform images to a registry."
+    }
+}
+
+/**
  * Builds the image into [target], printing what is built before and where it went after.
  * [nextStep] replaces the default hint after a Docker daemon build (e.g. `./kotlin do runDocker`).
  */
 fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibContainer {
+    when (target) {
+        is JibTarget.Tar -> requireSinglePlatform("buildImage")
+        is JibTarget.DockerDaemon -> requireSinglePlatform(if (nextStep?.contains("runDocker") == true) "runDocker" else "loadImage")
+        JibTarget.Registry -> Unit
+    }
     val containerizer = when (target) {
         JibTarget.Registry -> Containerizer.to(to.toRegistryImage())
         is JibTarget.DockerDaemon -> Containerizer.to(

@@ -31,9 +31,10 @@ fun buildImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-        .containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
+    build.requireSinglePlatform("buildImage")
+    build.containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
 
 /** `loadImage`: builds the image into the configured local Docker daemon. */
@@ -58,9 +59,10 @@ fun loadImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-        .containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "./kotlin do runDocker")
+    build.requireSinglePlatform("loadImage")
+    build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "./kotlin do runDocker")
 }
 
 /** `publishImage`: builds the image and pushes it to `to.image`, which is required. */
@@ -117,6 +119,7 @@ fun runDocker(
 
     val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+    build.requireSinglePlatform("runDocker")
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "starting it with docker run (below)")
 
     if (environment.missing.isNotEmpty()) {
@@ -313,10 +316,12 @@ internal fun JibSettingsValues.toBuild(
         else -> null
     }
 
-    val (resolvedPlatforms, platformsOrigin) = when {
+    val (rawPlatforms, platformsOrigin) = when {
         overrides?.fromPlatforms != null -> overrides.fromPlatforms to "from JIB_OVERRIDES"
-        else -> from.platforms.map { it.os to it.architecture } to null
+        from.platforms.isNotEmpty() -> from.platforms.map { JibPlatform(it.os, it.architecture) } to null
+        else -> emptyList<JibPlatform>() to null
     }
+    val resolvedPlatforms = rawPlatforms.distinct().ifEmpty { listOf(JibPlatform("linux", "amd64")) }
 
     val (resolvedJvmFlags, jvmFlagsOrigin) = when {
         overrides?.applicationJvmFlags != null -> overrides.applicationJvmFlags to "JIB_OVERRIDES"

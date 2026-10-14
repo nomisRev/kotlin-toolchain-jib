@@ -119,7 +119,7 @@ class DockerTest {
         assertEquals(25, build.targetJavaVersion)
         assertEquals("auth-demo:latest", build.to.reference)
         assertEquals(emptyList(), build.tags)
-        assertEquals(emptyList(), build.platforms)
+        assertEquals(listOf(JibPlatform("linux", "amd64")), build.platforms)
         assertEquals(ImageFormat.Docker, build.container.format)
         assertEquals(tmp.resolve("out/jib-image.digest"), build.outputPaths.digest)
         assertEquals(tmp.resolve("_auth-demo_jib-cache"), build.applicationCacheDir)
@@ -168,7 +168,51 @@ class DockerTest {
 
         assertEquals("gcr.io/distroless/java21-debian12", build.from.reference)
         assertEquals(RegistryCredentials(username = "ci-bot", passwordFromHost = "BASE_TOKEN"), build.from.credentials)
-        assertEquals(listOf("linux" to "arm64", "linux" to "amd64"), build.platforms)
+        assertEquals(listOf(JibPlatform("linux", "arm64"), JibPlatform("linux", "amd64")), build.platforms)
+    }
+
+    @Test
+    fun `duplicate platforms are deduplicated in order`() {
+        val build = values(
+            from = baseImage(
+                platforms = listOf(
+                    platform("linux", "amd64"),
+                    platform("linux", "arm64"),
+                    platform("linux", "amd64"),
+                ),
+            ),
+        ).build()
+
+        assertEquals(listOf(JibPlatform("linux", "amd64"), JibPlatform("linux", "arm64")), build.platforms)
+    }
+
+    @Test
+    fun `blank platform os or architecture is rejected`() {
+        assertFailsWith<IllegalArgumentException> {
+            values(from = baseImage(platforms = listOf(platform("", "amd64")))).build()
+        }
+        assertFailsWith<IllegalArgumentException> {
+            values(from = baseImage(platforms = listOf(platform("linux", "  ")))).build()
+        }
+    }
+
+    @Test
+    fun `multi-platform builds fail early for local and tarball operations`() {
+        val multiBuild = values(
+            from = baseImage(platforms = listOf(platform("linux", "amd64"), platform("linux", "arm64"))),
+        ).build()
+
+        val errTar = assertFailsWith<IllegalArgumentException> {
+            multiBuild.containerize(JibTarget.Tar(tmp.resolve("out.tar")))
+        }
+        assertContains(errTar.message!!, "Building multiple platforms (linux/amd64, linux/arm64) is not supported")
+        assertContains(errTar.message!!, "publishImage")
+
+        val errDaemon = assertFailsWith<IllegalArgumentException> {
+            multiBuild.containerize(JibTarget.DockerDaemon())
+        }
+        assertContains(errDaemon.message!!, "Building multiple platforms (linux/amd64, linux/arm64) is not supported")
+        assertContains(errDaemon.message!!, "publishImage")
     }
 
     @Test

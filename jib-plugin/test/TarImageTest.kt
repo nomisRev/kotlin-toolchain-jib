@@ -53,4 +53,17 @@ class TarImageTest : TempDirTest() {
         assertEquals(Files.readString(tmp.resolve("work/jib-image.digest")).length, 71) // sha256:<64 hex>
         assertTrue(Files.mismatch(first, second) == -1L, "two builds from the same inputs differ")
     }
+
+    @Test
+    fun `cross-architecture tarball builds successfully and records configured architecture`() {
+        val build = jibBuild().copy(
+            platforms = listOf(JibPlatform("linux", "arm64")),
+        )
+        val tar = tmp.resolve("arm64-image.tar")
+        build.containerize(JibTarget.Tar(tar))
+        val image = ImageTar.read(tar)
+
+        assertContains(image.config, "\"architecture\":\"arm64\"")
+        assertContains(image.config, "\"os\":\"linux\"")
+    }
 }

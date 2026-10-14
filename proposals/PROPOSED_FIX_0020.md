@@ -1,6 +1,6 @@
 # PROPOSED_FIX_0020: Validate platform capabilities through the existing platform list
 
-**Status:** planned; revised after API review; not implemented
+**Status:** implemented
 **Priority:** P2
 **Touches:** Jib resolution, target validation, plain platform model and reports
 **Depends on:** [0023](PROPOSED_FIX_0023.md)

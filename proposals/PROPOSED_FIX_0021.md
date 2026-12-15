@@ -32,7 +32,7 @@ Unspecified fields retain the planned entry's baseline (plugin-generated entries
 
 Directory rules affect the directory entry itself, not recursively its descendants. A subtree pattern must explicitly cover descendants; tests must define whether the subtree root matches. Implicit parent directories materialized only by the tar writer are not addressable by these rules: explicitly plan a directory when its metadata matters. When a later layer adds descendants of an explicitly planned directory, repeat its resolved metadata in that layer so Jib cannot reset it with an implicit parent header. Rules never create missing files or directories. Reject conflicting duplicate extraction paths before applying policy.
 
-Validate nonempty patterns, octal permissions, ownership syntax and timestamps with the setting/rule index in the error. Pass ownership through the actual `FileEntriesLayer.Builder.addEntry` ownership argument; do not assume an `Ownership.parse` API exists. Numeric UID/GID values provide deterministic tar assertions; document named-owner behavior as supported by the pinned Jib implementation without assuming image user-name lookup.
+Validate nonempty patterns, octal permissions, ownership syntax and timestamps with the setting/rule index in the error. Pass ownership through the actual `FileEntriesLayer.Builder.addEntry` ownership argument; do not assume an `Ownership.parse` API exists. Jib Core 0.28.2 stores names in the tar user and group name fields. Each named component leaves its corresponding numeric ID at zero. An omitted group also defaults to GID zero. Warn once per configured rule with a named component in inspection and build summaries, showing the numeric IDs.
 
 ## Acceptance checks
 

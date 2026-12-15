@@ -20,6 +20,16 @@ fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = b
     }
     row("Entrypoint", entrypoint?.joinToString(" ") ?: "none")
     container.args?.let { row("Args", it.joinToString(" ")) }
+    files.rules.forEachIndexed { index, rule ->
+        val owner = rule.ownership ?: return@forEachIndexed
+        // Jib parses each component independently and leaves the ID at zero for a name.
+        val uid = owner.substringBefore(':').toLongOrNull()
+        val gid = owner.substringAfter(':', "0").toLongOrNull()
+        if (uid == null || gid == null) {
+            row("Warning", "files.rules[$index].ownership '$owner' writes numeric IDs ${uid ?: 0}:${gid ?: 0} " +
+                "in the tar header. Jib does not look up names in the base image. Use numeric UID:GID to set both IDs.")
+        }
+    }
     if (target == null || target == JibTarget.Registry) row("Push auth", to.credentials.describe())
     if (target == null) {
         if (from.credentials != RegistryCredentials()) row("Pull auth", from.credentials.describe())

@@ -126,6 +126,34 @@ class FilePolicyTest : TempDirTest() {
     }
 
     @Test
+    fun `Jib writes names into separate tar fields and leaves the corresponding IDs at zero`() {
+        val extra = tmp.resolve("extra")
+        val owners = listOf("demo:staff", "demo:2002", "1001:staff", "demo", "1001", "1001:2002")
+        val rules = owners.mapIndexed { index, owner ->
+            extra.resolve("file$index").write("data")
+            FileRule("/file$index", FilePermissions.fromOctalString("600"), owner)
+        }
+        val build = jibBuild(extraDirectories = listOf(ExtraDirectory(extra)), files = JibFilesConfig(rules = rules))
+        val tar = tmp.resolve("owners.tar")
+        build.containerize(JibTarget.Tar(tar))
+        val entries = ImageTar.read(tar).layerEntries
+
+        fun checkOwner(index: Int, uid: Long, gid: Long, user: String, group: String) {
+            val entry = entries.getValue("/file$index")
+            assertEquals(uid, entry.uid, owners[index])
+            assertEquals(gid, entry.gid, owners[index])
+            assertEquals(user, entry.uname, owners[index])
+            assertEquals(group, entry.gname, owners[index])
+        }
+        checkOwner(0, 0, 0, "demo", "staff")
+        checkOwner(1, 0, 2002, "demo", "")
+        checkOwner(2, 1001, 0, "", "staff")
+        checkOwner(3, 0, 0, "demo", "")
+        checkOwner(4, 1001, 0, "", "")
+        checkOwner(5, 1001, 2002, "", "")
+    }
+
+    @Test
     fun `later layers preserve explicit ancestor metadata when adding files below it`() {
         val first = tmp.resolve("first")
         first.resolve("secure/config/a.txt").write("a")

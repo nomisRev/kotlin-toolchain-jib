@@ -29,6 +29,22 @@ class ReportTest : TempDirTest() {
     }
 
     @Test
+    fun `inspection and build summaries warn about numeric IDs for named ownership`() {
+        val rules = listOf("demo:staff", "demo:2002", "1001:staff", "demo", "1001", "1001:2002").mapIndexed { index, owner ->
+            FileRule("/file$index", ownership = owner)
+        }
+        val build = build().copy(files = JibFilesConfig(rules = rules))
+        for (report in listOf(build.describeConfig(), build.describe(null, JibTarget.Registry))) {
+            assertContains(report, "files.rules[0].ownership 'demo:staff' writes numeric IDs 0:0")
+            assertContains(report, "files.rules[1].ownership 'demo:2002' writes numeric IDs 0:2002")
+            assertContains(report, "files.rules[2].ownership '1001:staff' writes numeric IDs 1001:0")
+            assertContains(report, "files.rules[3].ownership 'demo' writes numeric IDs 0:0")
+            assertFalse("files.rules[4]" in report)
+            assertFalse("files.rules[5]" in report)
+        }
+    }
+
+    @Test
     fun `multi-platform configuration reports Platforms with multi-platform registry output hint`() {
         val multiBuild = build().copy(
             platforms = listOf(JibPlatform("linux", "amd64"), JibPlatform("linux", "arm64")),

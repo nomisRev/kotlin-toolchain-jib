@@ -233,7 +233,10 @@ interface FileRuleSettings {
     val permissions: String?
         get() = null
 
-    /** Ownership in `UID:GID`, `user:group`, `UID`, or `user` format. */
+    /**
+     * Prefer numeric `UID:GID` (e.g. `1001:1002`). An omitted group defaults to GID 0.
+     * Jib stores user and group names in tar headers and leaves the corresponding numeric ID at 0.
+     */
     val ownership: String?
         get() = null
 

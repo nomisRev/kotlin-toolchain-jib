@@ -102,14 +102,48 @@ class ExtraDirectoriesTest : TempDirTest() {
     }
 
     @Test
-    fun `a symlinked file is copied as its target`() {
-        val target = tmp.resolve("target.txt").write("content")
+    fun `an internal file link copies the target under the link name`() {
         val dir = tmp.resolve("extra").createDirectories()
-        Files.createSymbolicLink(dir.resolve("link.txt"), target)
+        val target = dir.resolve("target.txt").write("content")
+        Files.createSymbolicLink(dir.resolve("link.txt"), target.fileName)
+        val build = jibBuild(extraDirectories = listOf(ExtraDirectory(dir, includes = listOf("link.txt"))))
+        val tar = tmp.resolve("image.tar")
+        build.containerize(JibTarget.Tar(tar))
 
-        val layer = ExtraDirectory(dir).toLayer(time)
+        val entry = ImageTar.read(tar).layerEntries.getValue("/link.txt")
+        assertEquals("content", entry.content.decodeToString())
+        assertEquals("644", entry.mode.toString(8))
+    }
 
-        assertEquals("644", layer.mode("/link.txt"))
+    @Test
+    fun `selected file links must stay inside the source even through another link`() {
+        val dir = tmp.resolve("extra").createDirectories()
+        val outside = tmp.resolve("extra-backup/data.txt").write("outside")
+        val direct = Files.createSymbolicLink(dir.resolve("direct"), dir.relativize(outside))
+        Files.createSymbolicLink(dir.resolve("chain"), direct.fileName)
+
+        for (name in listOf("direct", "chain")) {
+            val error = assertFailsWith<IllegalArgumentException> {
+                ExtraDirectory(dir, includes = listOf(name)).toLayer(time)
+            }
+            assertContains(error.message!!, name)
+            assertContains(error.message!!, "outside")
+        }
+        assertTrue(ExtraDirectory(dir, excludes = listOf("*")).toLayer(time).entries.isEmpty())
+    }
+
+    @Test
+    fun `index tracks the link without hashing an external file`() {
+        val dir = tmp.resolve("jib").createDirectories()
+        val outside = tmp.resolve("data.txt").write("one")
+        val link = Files.createSymbolicLink(dir.resolve("link"), outside)
+        val before = Files.readString(directoryIndex())
+        outside.write("two")
+        assertEquals(before, Files.readString(directoryIndex()))
+
+        Files.delete(link)
+        Files.createSymbolicLink(link, tmp.resolve("other.txt").write("two"))
+        assertTrue(before != Files.readString(directoryIndex()))
     }
 
     @Test

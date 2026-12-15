@@ -26,7 +26,11 @@ fun indexJibDirectory(@Input directory: Path, @Output index: Path) {
         Files.walk(directory).use { paths ->
             paths.filter { it != directory }.sorted().forEach { path ->
                 writer.append(path.toUri().toASCIIString())
-                if (Files.isRegularFile(path)) {
+                if (Files.isSymbolicLink(path)) {
+                    // Track retargeting. Internal files are already hashed at their own paths.
+                    val link = Files.readSymbolicLink(path).toString().toByteArray()
+                    writer.append(" link ").append(HexFormat.of().formatHex(digest.digest(link)))
+                } else if (Files.isRegularFile(path)) {
                     DigestInputStream(Files.newInputStream(path), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
                     writer.append(" ").append(HexFormat.of().formatHex(digest.digest()))
                 }

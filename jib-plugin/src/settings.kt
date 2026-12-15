@@ -247,7 +247,10 @@ interface FileRuleSettings {
 
 @Configurable
 interface ExtraDirectorySettings {
-    /** Directory whose contents are copied, including empty folders. File symlinks are copied as their target; a directory symlink becomes an empty directory (as in Jib), with a warning. */
+    /**
+     * Directory copied into the image, including empty folders. Selected file symlinks must resolve
+     * within this directory. Directory symlinks become empty directories with a warning.
+     */
     val from: Path
     val into: String
         get() = "/"

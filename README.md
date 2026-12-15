@@ -10,6 +10,7 @@ The Jib plugin provides first-class container image creation for Kotlin Toolchai
 
 Start at `jib-plugin/plugin.yaml` and `jib-plugin/src/JibBuild.kt`. Run the plugin tests with `./kotlin test -m jib-plugin`.
 Run `sh integration-tests/output-paths.sh` to check custom outputs in a temporary project using the real wrapper and a `scratch` base.
+Run `sh integration-tests/extra-directories.sh` to check automatic discovery, explicit mappings and disabling extra files.
 Run `sh integration-tests/jvm-flags.sh` to verify JVM flags appear in the image, the build log, and the inspection output.
 
 To use the plugin, copy `jib-plugin` and the `jib-core` entry of `libs.versions.toml` into a project, list the directory under both `modules` and `plugins` in `project.yaml`, and enable it in the application's `module.yaml` (see [Configuration schema](#configuration-schema)). Tasks receive the module's typed artifacts rather than guessing build output paths.
@@ -41,6 +42,7 @@ The `jib-plugin` settings configure image creation: `from`, `to`, `application`,
 - `from.javaVersion`: picks the default base image `eclipse-temurin:<javaVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `javaVersion` passes the check and fails at runtime.
 - `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
   Build logs, `imageConfig`, and the image entrypoint all include `application.jvmFlags`. Keep secrets out of JVM flags.
+- `extraDirectories.paths` defaults to copying the contents of the module's `jib/` directory to the image root when it exists. An explicit list replaces that default. Use `[{ from: jib, into: /srv }]` to change its destination or `[]` to disable copying.
 - `outputPaths` configures `buildImage` only. Set `tar`, `digest`, `imageId`, or `imageJson` relative to the module directory. Unset paths default to the task output directory. `loadImage`, `publishImage`, and `runDocker` each write metadata in their own task output directory.
 - `container`: runtime container configuration including arguments (`args`), entrypoint (`mode: generated | inherit | custom`), environment, exposed ports, volumes, labels, user, working directory, and format (`docker` or `oci`).
 - `run`: only for the container `runDocker` starts. `ports` (`docker run -p` strings, default `8080:8080`, `[]` for none), `environment`, and `environmentFromHost` (container variable name to host variable name, for secrets). `run.environment` and `run.environmentFromHost` names may not start with `DOCKER_`: their values reach the container through the `docker` CLI's environment.

@@ -1,0 +1,46 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+. ./integration-tests/fixture.sh
+
+mkdir app/jib
+echo keep > app/jib/keep.txt
+echo skip > app/jib/skip.txt
+cp app/module.yaml defaults.yaml
+
+# Check every layer so a second copy at the default destination also fails.
+check_files() {
+    ./kotlin do buildImage
+    image=build/tasks/_app_buildImage@jib-plugin/jib-image.tar
+    tar -tf "$image" > entries
+    grep '\.tar\.gz$' entries > layers
+    : > paths
+    while read -r layer; do
+        tar -xOf "$image" "$layer" | tar -tzf - >> paths
+    done < layers
+    actual=$(sed -nE '/(^|\/)(keep|skip)\.txt$/p' paths | sort)
+    if [ "$actual" != "$1" ]; then
+        echo "Expected [$1], got [$actual]" >&2
+        exit 1
+    fi
+}
+
+cat >> app/module.yaml <<'YAML'
+    extraDirectories:
+      paths:
+        - from: jib
+          into: /srv
+          excludes: ["skip.txt"]
+YAML
+check_files "srv/keep.txt"
+
+cp defaults.yaml app/module.yaml
+check_files "keep.txt
+skip.txt"
+
+# Changing only the conventional directory must trigger a fresh image.
+mv app/jib/skip.txt app/skip.txt
+check_files "keep.txt"
+
+echo '    extraDirectories: { paths: [] }' >> app/module.yaml
+check_files ""

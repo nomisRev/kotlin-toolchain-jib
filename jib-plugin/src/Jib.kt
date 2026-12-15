@@ -19,7 +19,7 @@ fun buildImage(
     @Input jar: CompilationArtifact,
     @Input classes: CompilationArtifact,
     @Input resources: ModuleSources,
-    @Input extraDirectory: Path,
+    defaultExtraDirectory: String,
     from: BaseImageSettings,
     to: TargetImageSettings,
     application: ApplicationSettings,
@@ -35,7 +35,7 @@ fun buildImage(
     @Output outputDir: Path,
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, defaultExtraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.requireSinglePlatform("buildImage")
     build.containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
@@ -47,7 +47,7 @@ fun loadImage(
     @Input jar: CompilationArtifact,
     @Input classes: CompilationArtifact,
     @Input resources: ModuleSources,
-    @Input extraDirectory: Path,
+    defaultExtraDirectory: String,
     from: BaseImageSettings,
     to: TargetImageSettings,
     application: ApplicationSettings,
@@ -63,7 +63,7 @@ fun loadImage(
     @Output outputDir: Path,
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, defaultExtraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.requireSinglePlatform("loadImage")
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "./kotlin do runDocker")
 }
@@ -75,7 +75,7 @@ fun publishImage(
     @Input jar: CompilationArtifact,
     @Input classes: CompilationArtifact,
     @Input resources: ModuleSources,
-    @Input extraDirectory: Path,
+    defaultExtraDirectory: String,
     from: BaseImageSettings,
     to: TargetImageSettings,
     application: ApplicationSettings,
@@ -90,7 +90,7 @@ fun publishImage(
     @Output outputDir: Path,
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, defaultExtraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     requirePushTarget(build.resolvedExplicitToImage, moduleName, "to.image")
     build.containerize(JibTarget.Registry)
 }
@@ -102,7 +102,7 @@ fun runDocker(
     @Input jar: CompilationArtifact,
     @Input classes: CompilationArtifact,
     @Input resources: ModuleSources,
-    @Input extraDirectory: Path,
+    defaultExtraDirectory: String,
     from: BaseImageSettings,
     to: TargetImageSettings,
     application: ApplicationSettings,
@@ -121,7 +121,7 @@ fun runDocker(
     val environment = resolveRunEnvironment(run.environment, run.environmentFromHost, dockerClient.environment)
 
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, defaultExtraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.requireSinglePlatform("runDocker")
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "starting it with docker run (below)")
 
@@ -154,7 +154,7 @@ fun imageConfig(
     @Input jar: CompilationArtifact,
     @Input classes: CompilationArtifact,
     @Input resources: ModuleSources,
-    @Input extraDirectory: Path,
+    defaultExtraDirectory: String,
     from: BaseImageSettings,
     to: TargetImageSettings,
     application: ApplicationSettings,
@@ -171,7 +171,7 @@ fun imageConfig(
     @Output outputDir: Path,
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, defaultExtraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     println(build.describeConfig())
     val runCommand = dockerRunCommand(
         executable = dockerClient.executable ?: "docker",
@@ -265,7 +265,7 @@ internal fun JibSettingsValues.toBuild(
     jar: CompilationArtifact,
     classes: CompilationArtifact,
     resources: ModuleSources,
-    defaultExtraDirectory: Path,
+    defaultExtraDirectory: String,
     moduleName: String,
     moduleVersion: String?,
     moduleJdkVersion: Int,
@@ -274,7 +274,7 @@ internal fun JibSettingsValues.toBuild(
     overrides: JibOverrides? = parseJibOverrides(),
 ): JibBuild = toBuild(
     ModuleOutputs(runtimeClasspath.resolvedFiles, jar.artifact, classes.artifact, resources.sourceDirectories),
-    defaultExtraDirectory,
+    Path.of(defaultExtraDirectory),
     moduleName,
     moduleVersion,
     moduleJdkVersion,

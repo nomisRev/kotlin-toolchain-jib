@@ -44,7 +44,7 @@ class JibSettingsTest : TempDirTest() {
     ) = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths(), allowInsecureRegistries = false)
 
     private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
-        toBuild(runtimeClasspath, jar, classes, resources, tmp.resolve("jib"), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
+        toBuild(runtimeClasspath, jar, classes, resources, tmp.resolve("jib").toString(), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
 
     @Test
     fun `defaults follow the module`() {

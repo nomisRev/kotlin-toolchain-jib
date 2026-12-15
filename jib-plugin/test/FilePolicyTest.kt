@@ -126,6 +126,46 @@ class FilePolicyTest : TempDirTest() {
     }
 
     @Test
+    fun `later layers preserve explicit ancestor metadata when adding files below it`() {
+        val first = tmp.resolve("first")
+        first.resolve("secure/config/a.txt").write("a")
+        first.resolve("unrelated").createDirectories()
+        val second = tmp.resolve("second")
+        second.resolve("b.txt").write("b")
+        second.resolve("c.txt").write("c")
+        val build = jibBuild(
+            extraDirectories = listOf(
+                ExtraDirectory(first, into = "/srv"),
+                ExtraDirectory(second, into = "/srv/secure/config"),
+            ),
+            files = JibFilesConfig(
+                rules = listOf(
+                    FileRule("/srv/secure", FilePermissions.fromOctalString("700"), "1001:1002", time),
+                    FileRule("/srv/secure/config", FilePermissions.fromOctalString("750")),
+                ),
+            ),
+        )
+
+        val tar = tmp.resolve("image.tar")
+        build.containerize(JibTarget.Tar(tar))
+        val image = ImageTar.read(tar)
+        assertEquals(1, image.entriesInLayerOrder.count { it.name.trimEnd('/') == "srv/unrelated" })
+        val headers = image.entriesInLayerOrder.filter { it.name.trimEnd('/') == "srv/secure" }
+        assertEquals(listOf("700", "700"), headers.map { it.mode.toString(8) })
+        for (header in headers) {
+            assertEquals(1001L, header.uid)
+            assertEquals(1002L, header.gid)
+            assertEquals(time.epochSecond, header.mtime)
+        }
+        assertEquals("750", image.layerEntries.getValue("/srv/secure/config").mode.toString(8))
+        for (name in listOf("a", "b", "c")) {
+            val file = image.layerEntries.getValue("/srv/secure/config/$name.txt")
+            assertEquals(name, file.content.decodeToString())
+            assertEquals("644", file.mode.toString(8))
+        }
+    }
+
+    @Test
     fun `duplicate extraction path across layers is rejected with clear error`() {
         val extra1 = tmp.resolve("extra1").also { it.resolve("config.yaml").write("1") }
         val extra2 = tmp.resolve("extra2").also { it.resolve("config.yaml").write("2") }

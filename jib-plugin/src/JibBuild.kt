@@ -326,7 +326,9 @@ private fun JibBuild.applyFilePolicy(builder: JibContainerBuilder) {
         FilePatternMatcher(rule.pattern) to rule
     }
 
+    val directories = mutableMapOf<String, FileEntry>()
     val updatedLayers = currentLayers.map { layer ->
+        val parents = layer.previouslyDeclaredParents(directories)
         val updatedEntries = layer.entries.map { entry ->
             val path = entry.extractionPath
             val isDir = entry.sourceFile.isDirectory()
@@ -362,16 +364,33 @@ private fun JibBuild.applyFilePolicy(builder: JibContainerBuilder) {
                 finalPermissions,
                 finalModificationTime,
                 finalOwnership,
-            )
+            ).also { if (isDir) directories[path.toString()] = it }
         }
 
         FileEntriesLayer.builder()
             .setName(layer.name)
-            .setEntries(updatedEntries)
+            .setEntries(parents + updatedEntries)
             .build()
     }
 
     builder.setFileEntriesLayers(updatedLayers)
+}
+
+/**
+ * Jib synthesizes missing parent headers in each layer with default metadata. Supply the
+ * earlier directory entries once per layer, parents first, so those defaults cannot replace them.
+ */
+private fun FileEntriesLayer.previouslyDeclaredParents(directories: Map<String, FileEntry>): Collection<FileEntry> {
+    if (directories.isEmpty()) return emptyList()
+    val parents = sortedMapOf<String, FileEntry>()
+    for (entry in entries) {
+        var parent = entry.extractionPath.toString().substringBeforeLast('/')
+        while (parent.isNotEmpty()) {
+            directories[parent]?.let { parents[parent] = it }
+            parent = parent.substringBeforeLast('/')
+        }
+    }
+    return parents.values
 }
 
 /**

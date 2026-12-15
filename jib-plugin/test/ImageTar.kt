@@ -26,12 +26,16 @@ class ImageTar(private val files: Map<String, ByteArray>) {
     val config: String get() = files.getValue(Regex("\"Config\":\"([^\"]+)\"").find(manifest)!!.groupValues[1]).decodeToString()
     val manifest: String get() = files.getValue("manifest.json").decodeToString()
 
-    /** Every entry of every layer, keyed by absolute path in the image. */
-    val layerEntries: Map<String, TarEntry> by lazy {
+    /** Preserve repeated directory headers in manifest order. */
+    val entriesInLayerOrder: List<TarEntry> by lazy {
         Regex("\"Layers\":\\[([^]]*)]").find(manifest)!!.groupValues[1].split(",")
             .map { it.trim('"') }
             .flatMap { layer -> readTar(GZIPInputStream(files.getValue(layer).inputStream())) }
-            .associateBy { "/" + it.name.trimEnd('/') }
+    }
+
+    /** The last header for each absolute path in the image. */
+    val layerEntries: Map<String, TarEntry> by lazy {
+        entriesInLayerOrder.associateBy { "/" + it.name.trimEnd('/') }
     }
 
     companion object {

@@ -39,12 +39,13 @@ The explicit task form is `./kotlin task :app:buildImage@jib-plugin`. `buildImag
 
 ## Configuration schema
 
-The `jib-plugin` settings configure image creation: `from`, `to`, `application`, `container`, `extraDirectories`, `dockerClient`, `outputPaths`, `allowInsecureRegistries`, and `run`.
+The `jib-plugin` settings configure image creation: `from`, `to`, `application`, `container`, `extraDirectories`, `files`, `dockerClient`, `outputPaths`, `allowInsecureRegistries`, and `run`.
 
 - `from.javaVersion`: picks the default base image `eclipse-temurin:<javaVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `javaVersion` passes the check and fails at runtime.
 - `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
   Build logs, `imageConfig`, and the image entrypoint all include `application.jvmFlags`. Keep secrets out of JVM flags.
 - `extraDirectories.paths` defaults to copying the contents of the module's `jib/` directory to the image root when it exists. An explicit list replaces that default. Use `[{ from: jib, into: /srv }]` to change its destination or `[]` to disable copying.
+- `files.rules[].pattern` matches the entire container path, preserving case and Unicode spelling on every host. Use `/` as the separator. Within one component, `*` matches zero or more characters, `?` matches one, and `[a-z]` or `[!0-9]` matches one character in or outside a range. Use `{bin,lib}` for alternatives without nesting. Only `**` spans separators, so `/app/**` matches descendants and excludes `/app` itself. The `includes` and `excludes` under `extraDirectories.paths` use the host filesystem's glob syntax.
 - For `files.rules[].ownership`, use numeric IDs such as `"1001:1002"` to set the UID and GID. An omitted group defaults to GID 0. Jib stores names in tar headers without looking them up in the base image. For example, `"demo:staff"` writes numeric IDs `0:0` and `"1001:staff"` writes `1001:0`. Changing `container.user` only changes the process identity.
 - `outputPaths` configures `buildImage` only. Set `tar`, `digest`, `imageId`, or `imageJson` relative to the module directory. Unset paths default to the task output directory. `loadImage`, `publishImage`, and `runDocker` each write metadata in their own task output directory.
 - `container`: runtime container configuration including arguments (`args`), entrypoint (`mode: generated | inherit | custom`), environment, exposed ports, volumes, labels, user, working directory, and format (`docker` or `oci`).

@@ -226,7 +226,7 @@ interface FilesSettings {
 
 @Configurable
 interface FileRuleSettings {
-    /** Target container path pattern: a normalized Unix path such as `/app/run.sh`, or a glob, e.g. ending in `**` for a whole subtree. */
+    /** Case-sensitive Unix path or glob. A single `*` stays within a path component and `**` spans directories. */
     val pattern: String
 
     /** Octal file permissions (e.g. `644`, `755`, `600`). */

@@ -282,30 +282,6 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
     return builder
 }
 
-internal class FilePatternMatcher(val pattern: String) {
-    private val normalizedPattern = pattern.replace('\\', '/').let {
-        if (it.startsWith("/")) it else "/$it"
-    }
-    private val isLiteral = !pattern.any { it in "*?{}[]" }
-    private val literalPath = if (isLiteral) normalizedPattern.trimEnd('/').ifEmpty { "/" } else null
-    private val matcher = if (!isLiteral) {
-        try {
-            FileSystems.getDefault().getPathMatcher("glob:$normalizedPattern")
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Invalid glob pattern '$pattern'", e)
-        }
-    } else null
-
-    fun matches(path: AbsoluteUnixPath): Boolean {
-        val pathStr = path.toString()
-        return if (isLiteral) {
-            literalPath == pathStr
-        } else {
-            matcher!!.matches(Path.of(pathStr))
-        }
-    }
-}
-
 private fun JibBuild.applyFilePolicy(builder: JibContainerBuilder) {
     val currentPlan = builder.toContainerBuildPlan()
     val currentLayers = currentPlan.layers.filterIsInstance<FileEntriesLayer>()
@@ -322,8 +298,12 @@ private fun JibBuild.applyFilePolicy(builder: JibContainerBuilder) {
     }
 
     val defaultMtime = parseFilesModificationTime(files.modificationTime)
-    val compiledRules = files.rules.map { rule ->
-        FilePatternMatcher(rule.pattern) to rule
+    val compiledRules = files.rules.mapIndexed { index, rule ->
+        try {
+            FilePatternMatcher(rule.pattern) to rule
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("Invalid files.rules[$index].pattern '${rule.pattern}'", e)
+        }
     }
 
     val directories = mutableMapOf<String, FileEntry>()

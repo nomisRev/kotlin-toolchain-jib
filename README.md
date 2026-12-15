@@ -74,6 +74,8 @@ This follows the Jib Gradle plugin, with one difference: Jib tags an untagged `t
 
 ## Registry credentials
 
+When `from` or `to` sets `auth` or `credHelper`, a `JIB_OVERRIDES` image change on that side must keep the same registry host and port. Repository and tag changes are allowed. An omitted image defaults to Docker Hub. To switch registries in CI, omit explicit credentials on that side and configure Docker credentials for each registry.
+
 Jib tries these in order, for pulling `from` and pushing `to`:
 
 1. `auth: { username, passwordFromHost }` (the token comes from the named host environment variable) or `credHelper: { helper, environment }`. Not both.

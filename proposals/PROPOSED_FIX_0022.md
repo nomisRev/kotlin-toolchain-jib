@@ -24,6 +24,8 @@ Precedence is override field, module.yaml field, module-derived default. An over
 
 Apply overrides before push-target validation, Java compatibility checks, platform restrictions and default selection. Every operation, including inspection and `runDocker`, uses that one resolved configuration. `from.image` and `from.javaVersion` are resolved independently; the latter remains a user declaration, never an inferred fact about a newly selected base.
 
+Check `from.image` and `to.image` independently before resolving credentials. When that side configures `auth` or `credHelper`, reject changes to the registry host or port. Compare Jib's parsed registries, including its Docker Hub aliases and defaults. Without explicit credentials, allow registry changes and let Jib discover credentials for the resolved registry.
+
 Record field-level provenance. Display the resolved entrypoint, including JVM flags, in build summaries and `imageConfig`. Forward Jib's lifecycle messages unchanged. JVM flags are visible in logs and in the image, so keep secrets out of them. Never print the raw override JSON.
 
 ## Execution avoidance is part of correctness

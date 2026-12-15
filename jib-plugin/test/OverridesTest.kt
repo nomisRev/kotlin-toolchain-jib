@@ -231,6 +231,56 @@ class OverridesTest : TempDirTest() {
         assertContains(errBlankArch.message!!, "cannot be blank")
     }
 
+    private val auth = object : AuthSettings {
+        override val username = "ci"
+        override val passwordFromHost = "REGISTRY_TOKEN"
+    }
+
+    @Test
+    fun `a target override cannot redirect push credentials to another registry`() {
+        val settings = values(to = targetImage("ghcr.io/team/app", auth = auth))
+        val error = assertFailsWith<IllegalArgumentException> {
+            settings.build(overrides = JibOverrides(toImage = "registry.example.com/team/app"))
+        }
+        assertContains(error.message!!, "to.image")
+        assertContains(error.message!!, "ghcr.io")
+        assertContains(error.message!!, "registry.example.com")
+        assertFalse("REGISTRY_TOKEN" in error.message!!)
+    }
+
+    @Test
+    fun `a base override cannot redirect pull credentials to another port`() {
+        val settings = values(from = baseImage("localhost:5000/base", auth = auth))
+        val error = assertFailsWith<IllegalArgumentException> {
+            settings.build(overrides = JibOverrides(fromImage = "localhost:5001/base"))
+        }
+        assertContains(error.message!!, "from.image")
+    }
+
+    @Test
+    fun `a target with only a helper uses the default registry as its boundary`() {
+        val helper = object : CredHelperSettings {
+            override val helper = "desktop"
+        }
+        val settings = values(to = targetImage(credHelper = helper))
+        assertFailsWith<IllegalArgumentException> {
+            settings.build(overrides = JibOverrides(toImage = "ghcr.io/team/app"))
+        }
+        val hub = settings.build(overrides = JibOverrides(toImage = "docker.io/team/app"))
+        assertEquals("desktop", hub.to.credentials.credHelper)
+    }
+
+    @Test
+    fun `same registry overrides retain credentials across repositories and Docker Hub aliases`() {
+        val settings = values(from = baseImage(auth = auth), to = targetImage("ghcr.io/team/app", auth = auth))
+        val build = settings.build(overrides = JibOverrides(
+            fromImage = "docker.io/library/eclipse-temurin:25-jre",
+            toImage = "ghcr.io/team/other:ci",
+        ))
+        assertEquals("REGISTRY_TOKEN", build.from.credentials.passwordFromHost)
+        assertEquals("REGISTRY_TOKEN", build.to.credentials.passwordFromHost)
+    }
+
     @Test
     fun `untagged to image override receives module version or latest default`() {
         val parsed = parseJibOverridesJson("""{"to": {"image": "registry.example.com/team/service"}}""")
@@ -376,10 +426,11 @@ class OverridesTest : TempDirTest() {
 private fun baseImage(
     image: String? = null,
     platforms: List<PlatformSettings> = emptyList(),
+    auth: AuthSettings? = null,
 ) = object : BaseImageSettings {
     override val image = image
     override val javaVersion: Int? = null
-    override val auth: AuthSettings? = null
+    override val auth = auth
     override val credHelper: CredHelperSettings? = null
     override val platforms = platforms
 }
@@ -387,11 +438,13 @@ private fun baseImage(
 private fun targetImage(
     image: String? = null,
     tags: List<String> = emptyList(),
+    auth: AuthSettings? = null,
+    credHelper: CredHelperSettings? = null,
 ) = object : TargetImageSettings {
     override val image = image
     override val tags = tags
-    override val auth: AuthSettings? = null
-    override val credHelper: CredHelperSettings? = null
+    override val auth = auth
+    override val credHelper = credHelper
 }
 
 private fun applicationSettings(

@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 /**
  * CI overrides transport (0022): JIB_OVERRIDES parsing, validation, resolution,
- * execution avoidance, report provenance, and JVM flag redaction.
+ * execution avoidance, report provenance, and JVM flag reporting.
  */
 class OverridesTest : TempDirTest() {
 
@@ -275,7 +275,7 @@ class OverridesTest : TempDirTest() {
     // --- Redaction & Reporting Tests ---
 
     @Test
-    fun `describe and describeConfig redact JVM flag values and hide raw JSON and credentials`() {
+    fun `imageConfig shows JVM flags and keeps environment values and raw overrides private`() {
         val rawJson = """
             {
               "to": {
@@ -283,7 +283,7 @@ class OverridesTest : TempDirTest() {
                 "tags": ["ci-branch-42"]
               },
               "application": {
-                "jvmFlags": ["-Xmx512m", "-Dsecret.token=SUPER_SECRET_12345", "-Ddb.url=jdbc:mysql://secret-host:3306"]
+                "jvmFlags": ["-Xmx512m", "-Dmessage=hello world"]
               }
             }
         """.trimIndent()
@@ -292,7 +292,7 @@ class OverridesTest : TempDirTest() {
         val build = jibBuild(
             application = JibApplicationConfig(
                 mainClass = "app.MainKt",
-                jvmFlags = listOf("-Xmx512m", "-Dsecret.token=SUPER_SECRET_12345", "-Ddb.url=jdbc:mysql://secret-host:3306"),
+                jvmFlags = requireNotNull(parsed.applicationJvmFlags),
             ),
             container = JibContainerConfig(
                 environment = mapOf("PASSWORD" to "hidden-val"),
@@ -308,16 +308,12 @@ class OverridesTest : TempDirTest() {
 
         // Shows provenance and structure
         assertContains(config, "docker.io/myteam/secret-app:1.2.3 +ci-branch-42  (from JIB_OVERRIDES, tags from JIB_OVERRIDES)")
-        assertContains(config, "Entrypoint java (JVM flags from JIB_OVERRIDES) -cp @/app/jib-classpath-file app.MainKt")
-        assertContains(config, "JVM flags  configured in JIB_OVERRIDES  (values hidden)")
+        assertContains(config, "Entrypoint java -Xmx512m -Dmessage=hello world -cp @/app/jib-classpath-file app.MainKt")
+        assertContains(config, "JVM flags  configured in JIB_OVERRIDES")
         assertContains(config, "PASSWORD  (names only)")
         assertContains(config, "username 'ci_user', token from host variable \$SECRET_TOKEN")
 
-        // Strictly REDACTS secret values and raw JSON
-        assertFalse("SUPER_SECRET_12345" in config)
         assertFalse("hidden-val" in config)
-        assertFalse("secret-host" in config)
-        assertFalse("-Xmx512m" in config)
         assertFalse(rawJson in config)
     }
 

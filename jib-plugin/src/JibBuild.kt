@@ -210,10 +210,7 @@ fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibConta
         .setToolName("jib-kotlin-toolchain-plugin")
         .setAllowInsecureRegistries(allowInsecureRegistries)
         .setApplicationLayersCache(applicationCacheDir)
-        .addEventHandler(LogEvent::class.java) { event ->
-            // Jib's lifecycle output includes the full entrypoint. Use our redacted summary when flags are set.
-            if (event.level != LogEvent.Level.LIFECYCLE || application.jvmFlags.isEmpty()) log(event)
-        }
+        .addEventHandler(LogEvent::class.java, ::log)
 
     val builder = containerBuilder()
     println(describe(builder.toContainerBuildPlan().entrypoint, target))

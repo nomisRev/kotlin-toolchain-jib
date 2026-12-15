@@ -24,7 +24,7 @@ Precedence is override field, module.yaml field, module-derived default. An over
 
 Apply overrides before push-target validation, Java compatibility checks, platform restrictions and default selection. Every operation, including inspection and `runDocker`, uses that one resolved configuration. `from.image` and `from.javaVersion` are resolved independently; the latter remains a user declaration, never an inferred fact about a newly selected base.
 
-Record field-level provenance. Reports can show resolved image references, tags and platform selections; show only the source of arbitrary JVM flags, not their values. Never print the raw override JSON. Inspect existing entrypoint/argument reporting too so JVM-flag values do not leak through reconstructed launch commands.
+Record field-level provenance. Display the resolved entrypoint, including JVM flags, in build summaries and `imageConfig`. Forward Jib's lifecycle messages unchanged. JVM flags are visible in logs and in the image, so keep secrets out of them. Never print the raw override JSON.
 
 ## Execution avoidance is part of correctness
 
@@ -37,4 +37,4 @@ Prove that the environment reaches the plugin task process through the wrapper/T
 - Unknown fields, nulls, wrong types, blank image references and invalid booleans fail clearly before side effects.
 - An override alone satisfies the explicit publish-target requirement; inspection and all image tasks agree on resolved values and provenance.
 - Change, add and remove overrides between consecutive tar builds; output and metadata never remain stale.
-- Console/plan output excludes raw JSON, credentials and JVM-flag values, including values embedded in entrypoints.
+- The image and reported entrypoint include resolved JVM flags. Console and plan output exclude raw override JSON, credential secrets and environment variable values.

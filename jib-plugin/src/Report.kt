@@ -18,7 +18,7 @@ fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = b
     } else {
         row("Platform", (platforms.singleOrNull()?.toString() ?: "linux/amd64") + platformsOrigin?.let { "  ($it)" }.orEmpty())
     }
-    row("Entrypoint", describeEntrypoint(entrypoint))
+    row("Entrypoint", entrypoint?.joinToString(" ") ?: "none")
     container.args?.let { row("Args", it.joinToString(" ")) }
     if (target == null || target == JibTarget.Registry) row("Push auth", to.credentials.describe())
     if (target == null) {
@@ -30,21 +30,10 @@ fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = b
         row("User", container.user ?: "base image default")
         row("Mode", if (application.mode == ApplicationModeSetting.Packaged) "packaged (JAR)" else "exploded (classes and resources)")
         if (application.jvmFlags.isNotEmpty()) {
-            row("JVM flags", "configured in ${jvmFlagsOrigin ?: "module.yaml"}  (values hidden)")
+            row("JVM flags", "configured in ${jvmFlagsOrigin ?: "module.yaml"}")
         }
     }
 }.trimEnd()
-
-private fun JibBuild.describeEntrypoint(entrypoint: List<String>?): String {
-    if (entrypoint == null) return "none"
-    if (container.entrypoint.mode == EntrypointMode.Generated && application.jvmFlags.isNotEmpty()) {
-        // javaEntrypoint appends exactly "-cp", the classpath and the main class after all user flags.
-        val summary = "java (JVM flags from ${jvmFlagsOrigin ?: "module.yaml"})"
-        val suffix = entrypoint.drop(1 + application.jvmFlags.size)
-        return if (suffix.size == 3 && suffix.first() == "-cp") "$summary ${suffix.joinToString(" ")}" else summary
-    }
-    return entrypoint.joinToString(" ")
-}
 
 /** The result: digest, where the image went, and what to do next. Paths are relative to the working directory when below it. */
 fun JibBuild.describeResult(container: JibContainer, target: JibTarget, nextStep: String? = null, workingDir: Path = Path.of("").toAbsolutePath()): String =

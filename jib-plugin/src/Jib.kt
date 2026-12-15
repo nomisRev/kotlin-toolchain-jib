@@ -1,5 +1,6 @@
 package io.ktor.toolchain.jib
 
+import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
 import org.jetbrains.amper.plugins.Classpath
 import org.jetbrains.amper.plugins.CompilationArtifact
@@ -23,6 +24,7 @@ fun buildImage(
     application: ApplicationSettings,
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
+    files: FilesSettings,
     @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
     moduleName: String,
@@ -31,7 +33,7 @@ fun buildImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.requireSinglePlatform("buildImage")
     build.containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
@@ -50,6 +52,7 @@ fun loadImage(
     application: ApplicationSettings,
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
+    files: FilesSettings,
     dockerClient: DockerClientSettings,
     @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
@@ -59,7 +62,7 @@ fun loadImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.requireSinglePlatform("loadImage")
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "./kotlin do runDocker")
@@ -78,6 +81,7 @@ fun publishImage(
     application: ApplicationSettings,
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
+    files: FilesSettings,
     @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
     moduleName: String,
@@ -86,7 +90,7 @@ fun publishImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     requirePushTarget(build.resolvedExplicitToImage, moduleName, "to.image")
     build.containerize(JibTarget.Registry)
@@ -105,6 +109,7 @@ fun runDocker(
     application: ApplicationSettings,
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
+    files: FilesSettings,
     dockerClient: DockerClientSettings,
     @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
@@ -117,7 +122,7 @@ fun runDocker(
 ) {
     val environment = resolveRunEnvironment(run.environment, run.environmentFromHost, dockerClient.environment)
 
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.requireSinglePlatform("runDocker")
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "starting it with docker run (below)")
@@ -157,6 +162,7 @@ fun imageConfig(
     application: ApplicationSettings,
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
+    files: FilesSettings,
     dockerClient: DockerClientSettings,
     @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
@@ -167,7 +173,7 @@ fun imageConfig(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     println(build.describeConfig())
     val runCommand = dockerRunCommand(
@@ -252,6 +258,7 @@ internal class JibSettingsValues(
     val application: ApplicationSettings,
     val container: ContainerSettings,
     val extraDirectories: ExtraDirectoriesSettings,
+    val files: FilesSettings,
     val outputPaths: OutputPathsSettings,
     val allowInsecureRegistries: Boolean,
 )
@@ -382,6 +389,44 @@ internal fun JibSettingsValues.toBuild(
         }
     }.takeIf { it.isNotEmpty() }
 
+    val parsedFileRules = files.rules.mapIndexed { index, rule ->
+        require(rule.pattern.isNotBlank()) { "files.rules[$index].pattern cannot be blank" }
+        val permissions = rule.permissions?.let { octal ->
+            require(octal.isNotBlank()) { "files.rules[$index].permissions cannot be blank" }
+            try {
+                FilePermissions.fromOctalString(octal)
+            } catch (e: Exception) {
+                throw IllegalArgumentException("Invalid octal permissions '$octal' in files.rules[$index].permissions", e)
+            }
+        }
+        val ownership = rule.ownership?.let { own ->
+            require(own.isNotBlank() && own.matches(Regex("^[a-zA-Z0-9_.-]+(:[a-zA-Z0-9_.-]+)?$"))) {
+                "Invalid ownership syntax '$own' in files.rules[$index].ownership; expected 'UID:GID', 'user:group', 'UID', or 'user'"
+            }
+            own
+        }
+        val modificationTime = rule.modificationTime?.let { timeStr ->
+            require(timeStr.isNotBlank()) { "files.rules[$index].modificationTime cannot be blank" }
+            try {
+                parseFilesModificationTime(timeStr)
+            } catch (e: Exception) {
+                throw IllegalArgumentException("Invalid modification time '$timeStr' in files.rules[$index].modificationTime", e)
+            }
+        }
+        FileRule(rule.pattern, permissions, ownership, modificationTime)
+    }
+
+    try {
+        parseFilesModificationTime(files.modificationTime)
+    } catch (e: Exception) {
+        throw IllegalArgumentException("Invalid files.modificationTime '${files.modificationTime}'", e)
+    }
+
+    val filesConfig = JibFilesConfig(
+        modificationTime = files.modificationTime,
+        rules = parsedFileRules,
+    )
+
     val defaultOutputs = OutputPaths(outputDir)
     return JibBuild(
         module = module,
@@ -418,14 +463,13 @@ internal fun JibSettingsValues.toBuild(
                 ImageFormatSetting.Docker -> ImageFormat.Docker
                 ImageFormatSetting.OCI -> ImageFormat.OCI
             },
-            filesModificationTime = container.filesModificationTime,
             creationTime = container.creationTime,
         ),
         extraDirectories = extraDirectoriesOrDefault(
             extraDirectories.paths?.map { ExtraDirectory(it.from, it.into, it.includes, it.excludes) },
             defaultExtraDirectory,
         ),
-        permissions = extraDirectories.permissions,
+        files = filesConfig,
         allowInsecureRegistries = resolvedAllowInsecureRegistries,
         workDir = outputDir,
         applicationCacheDir = moduleCacheDir(outputDir, moduleName),

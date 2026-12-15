@@ -24,6 +24,9 @@ interface JibSettings {
     /** Extra files added to the image root (`extraDirectories`). */
     val extraDirectories: ExtraDirectoriesSettings
 
+    /** Image file metadata, permissions, ownership and modification times (`files`). */
+    val files: FilesSettings
+
     /** The Docker client used by `loadImage` and `runDocker` (`dockerClient`). */
     val dockerClient: DockerClientSettings
 
@@ -183,10 +186,6 @@ interface ContainerSettings {
     val format: ImageFormatSetting
         get() = ImageFormatSetting.Docker
 
-    /** Modification time of application files: `EPOCH_PLUS_SECOND` or an ISO 8601 date-time. */
-    val filesModificationTime: String
-        get() = "EPOCH_PLUS_SECOND"
-
     /** Image creation time: `EPOCH`, `USE_CURRENT_TIMESTAMP` or an ISO 8601 date-time. */
     val creationTime: String
         get() = "EPOCH"
@@ -212,13 +211,35 @@ enum class EntrypointModeSetting {
 interface ExtraDirectoriesSettings {
     /** Directories copied into the image. Unset: the module's `jib` directory, when it exists. `[]`: none. */
     val paths: List<ExtraDirectorySettings>?
+}
 
-    /**
-     * Octal permissions by path or glob in the image, e.g. `/app/run.sh: 755` or `/app/data: 777`. Applies to files and
-     * directories; an exact path wins, then the first matching glob (as in Jib). Defaults: files 644, directories 755.
-     */
-    val permissions: Map<String, String>
-        get() = emptyMap()
+@Configurable
+interface FilesSettings {
+    /** Modification time of application and extra files: `EPOCH_PLUS_SECOND` (default) or an ISO 8601 date-time. */
+    val modificationTime: String
+        get() = "EPOCH_PLUS_SECOND"
+
+    /** Ordered rules for file permissions, ownership and modification times. */
+    val rules: List<FileRuleSettings>
+        get() = emptyList()
+}
+
+@Configurable
+interface FileRuleSettings {
+    /** Target container path pattern: a normalized Unix path such as `/app/run.sh`, or a glob, e.g. ending in `**` for a whole subtree. */
+    val pattern: String
+
+    /** Octal file permissions (e.g. `644`, `755`, `600`). */
+    val permissions: String?
+        get() = null
+
+    /** Ownership in `UID:GID`, `user:group`, `UID`, or `user` format. */
+    val ownership: String?
+        get() = null
+
+    /** Modification time: `EPOCH_PLUS_SECOND`, `EPOCH`, `USE_CURRENT_TIMESTAMP`, or an ISO 8601 date-time string. */
+    val modificationTime: String?
+        get() = null
 }
 
 @Configurable

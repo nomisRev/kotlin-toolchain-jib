@@ -48,7 +48,7 @@ abstract class TempDirTest {
         container: JibContainerConfig = JibContainerConfig(),
         targetJavaVersion: Int = 21,
         extraDirectories: List<ExtraDirectory> = emptyList(),
-        permissions: Map<String, String> = emptyMap(),
+        files: JibFilesConfig = JibFilesConfig(),
     ) = JibBuild(
         module = ModuleOutputs(
             runtimeClasspath = dependencies + listOf(appJar), // not `+ appJar`: a Path is an Iterable of its name segments
@@ -63,7 +63,7 @@ abstract class TempDirTest {
         application = application,
         container = container,
         extraDirectories = extraDirectories,
-        permissions = permissions,
+        files = files,
         workDir = tmp.resolve("work"),
     )
 }

@@ -5,8 +5,18 @@ import java.nio.file.Path
 import java.util.zip.GZIPInputStream
 import kotlin.io.path.inputStream
 
-/** One entry of a tar archive: just the header fields the tests assert on. */
-data class TarEntry(val name: String, val mode: Int, val isDirectory: Boolean, val mtime: Long, val content: ByteArray)
+/** One entry of a tar archive: header fields the tests assert on. */
+data class TarEntry(
+    val name: String,
+    val mode: Int,
+    val isDirectory: Boolean,
+    val mtime: Long,
+    val content: ByteArray,
+    val uid: Long = 0,
+    val gid: Long = 0,
+    val uname: String = "",
+    val gname: String = "",
+)
 
 /**
  * A Jib image tarball (`docker load` format): `manifest.json`, `config.json` and gzipped layer tars.
@@ -39,6 +49,13 @@ private fun readTar(input: InputStream): List<TarEntry> = buildList {
         val size = octal(124, 12)
         val content = input.readNBytes(size.toInt())
         input.skipNBytes((512 - size % 512) % 512)
-        add(TarEntry(name, octal(100, 8).toInt() and 0b111_111_111, header[156] == '5'.code.toByte(), octal(136, 12), content))
+        val mode = octal(100, 8).toInt() and 0b111_111_111
+        val uid = octal(108, 8)
+        val gid = octal(116, 8)
+        val mtime = octal(136, 12)
+        val isDirectory = header[156] == '5'.code.toByte()
+        val uname = field(265, 32)
+        val gname = field(297, 32)
+        add(TarEntry(name, mode, isDirectory, mtime, content, uid, gid, uname, gname))
     }
 }

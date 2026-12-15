@@ -1,6 +1,6 @@
 # PROPOSED_FIX_0021: Unify image file permissions ownership and timestamps
 
-**Status:** planned; revised after API review; not implemented
+**Status:** implemented
 **Priority:** P2 (shared file-policy API)
 **Touches:** Jib settings, final layer metadata processing, reporting and tar tests
 **Depends on:** [0023](PROPOSED_FIX_0023.md)

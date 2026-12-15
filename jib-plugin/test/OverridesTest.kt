@@ -23,7 +23,7 @@ class OverridesTest : TempDirTest() {
         container: ContainerSettings = containerSettings(),
         extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
         allowInsecureRegistries: Boolean = false,
-    ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries)
+    ) = JibSettingsValues(from, to, application, container, extraDirectories, filesSettings(), outputPaths(), allowInsecureRegistries)
 
     private fun JibSettingsValues.build(
         moduleJdkVersion: Int = 25,
@@ -424,13 +424,14 @@ private fun containerSettings() = object : ContainerSettings {
     override val user: String? = null
     override val workingDirectory: String? = null
     override val format: ImageFormatSetting = ImageFormatSetting.Docker
-    override val filesModificationTime: String = "EPOCH_PLUS_SECOND"
     override val creationTime: String = "EPOCH"
 }
 
 private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {
     override val paths = paths
 }
+
+private fun filesSettings() = object : FilesSettings {}
 
 private fun outputPaths() = object : OutputPathsSettings {
     override val digest: java.nio.file.Path? = null

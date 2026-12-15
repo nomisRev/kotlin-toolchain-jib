@@ -106,7 +106,7 @@ class DockerTest {
         application: ApplicationSettings = applicationSettings(),
         container: ContainerSettings = containerSettings(),
         extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
-    ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries = false)
+    ) = JibSettingsValues(from, to, application, container, extraDirectories, filesSettings(), outputPaths(), allowInsecureRegistries = false)
 
     private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
         toBuild(module, tmp.resolve("jib"), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
@@ -349,7 +349,6 @@ private fun containerSettings(
     user: String? = null,
     workingDirectory: String? = null,
     format: ImageFormatSetting = ImageFormatSetting.Docker,
-    filesModificationTime: String = "EPOCH_PLUS_SECOND",
     creationTime: String = "EPOCH",
 ) = object : ContainerSettings {
     override val args = args
@@ -361,7 +360,6 @@ private fun containerSettings(
     override val user = user
     override val workingDirectory = workingDirectory
     override val format = format
-    override val filesModificationTime = filesModificationTime
     override val creationTime = creationTime
 }
 
@@ -376,6 +374,8 @@ private fun entrypointSettings(
 private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {
     override val paths = paths
 }
+
+private fun filesSettings() = object : FilesSettings {}
 
 private fun outputPaths() = object : OutputPathsSettings {
     override val digest: Path? = null

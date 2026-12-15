@@ -13,6 +13,7 @@ import com.google.cloud.tools.jib.api.RegistryImage
 import com.google.cloud.tools.jib.api.TarImage
 import com.google.cloud.tools.jib.api.buildplan.AbsoluteUnixPath
 import com.google.cloud.tools.jib.api.buildplan.FileEntriesLayer
+import com.google.cloud.tools.jib.api.buildplan.FileEntry
 import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.Platform
 import com.google.cloud.tools.jib.api.buildplan.Port
@@ -99,8 +100,19 @@ data class JibContainerConfig(
     val user: String? = null,
     val workingDirectory: String? = null,
     val format: ImageFormat = ImageFormat.Docker,
-    val filesModificationTime: String = "EPOCH_PLUS_SECOND",
     val creationTime: String = "EPOCH",
+)
+
+data class FileRule(
+    val pattern: String,
+    val permissions: FilePermissions? = null,
+    val ownership: String? = null,
+    val modificationTime: Instant? = null,
+)
+
+data class JibFilesConfig(
+    val modificationTime: String = "EPOCH_PLUS_SECOND",
+    val rules: List<FileRule> = emptyList(),
 )
 
 /** The module outputs that go into the image, resolved from `${module.*}` references. */
@@ -122,7 +134,7 @@ data class JibBuild(
     val application: JibApplicationConfig = JibApplicationConfig(),
     val container: JibContainerConfig = JibContainerConfig(),
     val extraDirectories: List<ExtraDirectory> = emptyList(),
-    val permissions: Map<String, String> = emptyMap(),
+    val files: JibFilesConfig = JibFilesConfig(),
     val allowInsecureRegistries: Boolean = false,
     /** Directory for the JVM argument files and default image metadata outputs. */
     val workDir: Path,
@@ -210,7 +222,7 @@ fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibConta
 
 internal fun JibBuild.containerBuilder(): JibContainerBuilder {
     val appRoot = AbsoluteUnixPath.get(application.root)
-    val filesModificationTime = parseFilesModificationTime(container.filesModificationTime)
+    val filesModificationTime = parseFilesModificationTime(files.modificationTime)
 
     // Layer like the Jib Gradle plugin: dependencies, snapshot dependencies, project dependencies, then the module.
     val dependencies = runtimeDependencies()
@@ -245,7 +257,7 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
     val classpath = javaClasspath(appRoot, builder.placementOf(dependencies))
     val mainClass = mainClassOrNull()
 
-    return builder.apply {
+    builder.apply {
         when (container.entrypoint.mode) {
             EntrypointMode.Generated -> setEntrypoint(javaEntrypoint(appRoot, classpath, mainClass))
             EntrypointMode.Custom -> setEntrypoint(container.entrypoint.command)
@@ -262,8 +274,104 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
         setFormat(container.format)
         setCreationTime(parseCreationTime(container.creationTime))
         if (platforms.isNotEmpty()) setPlatforms(platforms.map { (os, architecture) -> Platform(architecture, os) }.toSet())
-        extraDirectories.forEach { addFileEntriesLayer(it.toLayer(permissions, filesModificationTime)) }
+        extraDirectories.forEach { addFileEntriesLayer(it.toLayer(filesModificationTime)) }
     }
+
+    applyFilePolicy(builder)
+
+    return builder
+}
+
+internal class FilePatternMatcher(val pattern: String) {
+    private val normalizedPattern = pattern.replace('\\', '/').let {
+        if (it.startsWith("/")) it else "/$it"
+    }
+    private val isLiteral = !pattern.any { it in "*?{}[]" }
+    private val literalPath = if (isLiteral) normalizedPattern.trimEnd('/').ifEmpty { "/" } else null
+    private val matcher = if (!isLiteral) {
+        try {
+            FileSystems.getDefault().getPathMatcher("glob:$normalizedPattern")
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Invalid glob pattern '$pattern'", e)
+        }
+    } else null
+
+    fun matches(path: AbsoluteUnixPath): Boolean {
+        val pathStr = path.toString()
+        return if (isLiteral) {
+            literalPath == pathStr
+        } else {
+            matcher!!.matches(Path.of(pathStr))
+        }
+    }
+}
+
+private fun JibBuild.applyFilePolicy(builder: JibContainerBuilder) {
+    val currentPlan = builder.toContainerBuildPlan()
+    val currentLayers = currentPlan.layers.filterIsInstance<FileEntriesLayer>()
+
+    // Reject conflicting duplicate extraction paths
+    val seenPaths = mutableMapOf<AbsoluteUnixPath, Path>()
+    for (layer in currentLayers) {
+        for (entry in layer.entries) {
+            val prev = seenPaths.put(entry.extractionPath, entry.sourceFile)
+            if (prev != null) {
+                throw IllegalArgumentException("Conflicting duplicate extraction path '${entry.extractionPath}' from '$prev' and '${entry.sourceFile}'")
+            }
+        }
+    }
+
+    val defaultMtime = parseFilesModificationTime(files.modificationTime)
+    val compiledRules = files.rules.map { rule ->
+        FilePatternMatcher(rule.pattern) to rule
+    }
+
+    val updatedLayers = currentLayers.map { layer ->
+        val updatedEntries = layer.entries.map { entry ->
+            val path = entry.extractionPath
+            val isDir = entry.sourceFile.isDirectory()
+
+            var matchedPermissions: FilePermissions? = null
+            var matchedOwnership: String? = null
+            var matchedModificationTime: Instant? = null
+
+            for ((matcher, rule) in compiledRules) {
+                if (matcher.matches(path)) {
+                    if (matchedPermissions == null && rule.permissions != null) {
+                        matchedPermissions = rule.permissions
+                    }
+                    if (matchedOwnership == null && rule.ownership != null) {
+                        matchedOwnership = rule.ownership
+                    }
+                    if (matchedModificationTime == null && rule.modificationTime != null) {
+                        matchedModificationTime = rule.modificationTime
+                    }
+                }
+            }
+
+            val finalPermissions = matchedPermissions ?: entry.permissions
+                ?: if (isDir) FilePermissions.DEFAULT_FOLDER_PERMISSIONS else FilePermissions.DEFAULT_FILE_PERMISSIONS
+
+            val finalOwnership = matchedOwnership ?: entry.ownership.takeIf { it.isNotEmpty() } ?: ""
+
+            val finalModificationTime = matchedModificationTime ?: defaultMtime
+
+            FileEntry(
+                entry.sourceFile,
+                entry.extractionPath,
+                finalPermissions,
+                finalModificationTime,
+                finalOwnership,
+            )
+        }
+
+        FileEntriesLayer.builder()
+            .setName(layer.name)
+            .setEntries(updatedEntries)
+            .build()
+    }
+
+    builder.setFileEntriesLayers(updatedLayers)
 }
 
 /**
@@ -353,17 +461,14 @@ private fun JibBuild.jvmArgFilesLayer(
 /**
  * Like Jib's `extraDirectoryLayerConfiguration`: every path below [ExtraDirectory.from] is an entry, directories included,
  * so empty folders and directory permissions survive. `includes`/`excludes` test each path on its own (excluding a
- * directory doesn't skip its contents; that takes a pattern ending in `**`). Permissions: an exact path wins, then the first matching glob.
+ * directory doesn't skip its contents; that takes a pattern ending in `**`). Default permissions and modification times
+ * are assigned here and subsequently unified by [applyFilePolicy].
  */
-internal fun ExtraDirectory.toLayer(permissions: Map<String, String>, modificationTime: Instant): FileEntriesLayer {
+internal fun ExtraDirectory.toLayer(modificationTime: Instant): FileEntriesLayer {
     require(from.isDirectory()) { "Extra directory '$from' does not exist or is not a directory" }
     val fileSystem = FileSystems.getDefault()
     val includeMatchers = includes.map { fileSystem.getPathMatcher("glob:$it") }
     val excludeMatchers = excludes.map { fileSystem.getPathMatcher("glob:$it") }
-    val parsedPermissions = permissions.mapValues { (_, octal) -> FilePermissions.fromOctalString(octal) }
-    val permissionMatchers = parsedPermissions.map { (glob, filePermissions) -> fileSystem.getPathMatcher("glob:$glob") to filePermissions }
-    fun permissionsFor(target: AbsoluteUnixPath): FilePermissions? = parsedPermissions[target.toString()]
-        ?: permissionMatchers.firstOrNull { (matcher, _) -> matcher.matches(Path.of(target.toString())) }?.second
 
     val intoPath = AbsoluteUnixPath.get(into)
     val builder = FileEntriesLayer.builder().setName("extra files")
@@ -379,7 +484,7 @@ internal fun ExtraDirectory.toLayer(permissions: Map<String, String>, modificati
             val target = intoPath.resolve(relative)
             val default = if (path.isDirectory()) FilePermissions.DEFAULT_FOLDER_PERMISSIONS else FilePermissions.DEFAULT_FILE_PERMISSIONS
             // A file symlink is followed: the image gets the target's content.
-            builder.addEntry(path, target, permissionsFor(target) ?: default, modificationTime)
+            builder.addEntry(path, target, default, modificationTime)
         }
     }
     return builder.build()
@@ -392,9 +497,15 @@ private fun parsePorts(spec: String): List<Port> {
     return (bounds.first()..bounds.last()).map { Port.parseProtocol(it, protocol) }
 }
 
-private fun parseFilesModificationTime(value: String): Instant = when (value) {
+internal fun parseFilesModificationTime(value: String): Instant = when (value) {
     "EPOCH_PLUS_SECOND" -> Instant.ofEpochSecond(1)
-    else -> DateTimeFormatter.ISO_DATE_TIME.parse(value, Instant::from)
+    "EPOCH" -> Instant.EPOCH
+    "USE_CURRENT_TIMESTAMP" -> Instant.now()
+    else -> try {
+        DateTimeFormatter.ISO_DATE_TIME.parse(value, Instant::from)
+    } catch (e: Exception) {
+        throw IllegalArgumentException("Invalid modification time '$value'", e)
+    }
 }
 
 private fun parseCreationTime(value: String): Instant = when (value) {

@@ -40,7 +40,8 @@ class JibSettingsTest : TempDirTest() {
         application: ApplicationSettings = applicationSettings(),
         container: ContainerSettings = containerSettings(),
         extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
-    ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries = false)
+        files: FilesSettings = filesSettings(),
+    ) = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths(), allowInsecureRegistries = false)
 
     private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
         toBuild(runtimeClasspath, jar, classes, resources, tmp.resolve("jib"), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
@@ -102,12 +103,23 @@ class JibSettingsTest : TempDirTest() {
         val build = values(
             application = applicationSettings(mainClass = "app.Main", mode = ApplicationModeSetting.Packaged),
             container = containerSettings(entrypoint = entrypointSettings(mode = EntrypointModeSetting.Custom, command = listOf("sh"))),
+            files = filesSettings(
+                modificationTime = "2026-01-01T00:00:00Z",
+                rules = listOf(
+                    fileRuleSettings(pattern = "/app/config/**", permissions = "600", ownership = "1000:1000"),
+                ),
+            ),
         ).build()
 
         assertEquals("app.Main", build.application.mainClass)
         assertEquals(listOf("sh"), build.container.entrypoint.command)
         assertEquals(EntrypointMode.Custom, build.container.entrypoint.mode)
         assertEquals(ApplicationModeSetting.Packaged, build.application.mode)
+        assertEquals("2026-01-01T00:00:00Z", build.files.modificationTime)
+        assertEquals(1, build.files.rules.size)
+        assertEquals("/app/config/**", build.files.rules[0].pattern)
+        assertEquals("600", build.files.rules[0].permissions?.toOctalString())
+        assertEquals("1000:1000", build.files.rules[0].ownership)
         assertNull(build.container.user)
     }
 }
@@ -158,7 +170,6 @@ private fun containerSettings(
     override val user = user
     override val workingDirectory = workingDirectory
     override val format: ImageFormatSetting = ImageFormatSetting.Docker
-    override val filesModificationTime: String = "EPOCH_PLUS_SECOND"
     override val creationTime: String = "EPOCH"
 }
 
@@ -172,6 +183,26 @@ private fun entrypointSettings(
 
 private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {
     override val paths = paths
+}
+
+private fun filesSettings(
+    modificationTime: String = "EPOCH_PLUS_SECOND",
+    rules: List<FileRuleSettings> = emptyList(),
+) = object : FilesSettings {
+    override val modificationTime = modificationTime
+    override val rules = rules
+}
+
+private fun fileRuleSettings(
+    pattern: String,
+    permissions: String? = null,
+    ownership: String? = null,
+    modificationTime: String? = null,
+) = object : FileRuleSettings {
+    override val pattern = pattern
+    override val permissions = permissions
+    override val ownership = ownership
+    override val modificationTime = modificationTime
 }
 
 private fun outputPaths() = object : OutputPathsSettings {

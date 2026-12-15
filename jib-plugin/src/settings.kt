@@ -164,7 +164,7 @@ interface ContainerSettings {
     val environment: Map<String, String>
         get() = emptyMap()
 
-    /** Exposed ports, such as `8080`, `8080/udp` or `1000-1003`. */
+    /** Exposed ports (1–65535) or inclusive ascending ranges. TCP is the default. Example entries include 8080 and 1000-1003/udp. */
     val ports: List<String>
         get() = emptyList()
 

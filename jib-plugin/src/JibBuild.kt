@@ -221,6 +221,7 @@ fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibConta
 }
 
 internal fun JibBuild.containerBuilder(): JibContainerBuilder {
+    val exposedPorts = parsePorts(container.ports)
     val appRoot = AbsoluteUnixPath.get(application.root)
     val filesModificationTime = parseFilesModificationTime(files.modificationTime)
 
@@ -266,7 +267,7 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
         addFileEntriesLayer(jvmArgFilesLayer(appRoot, classpath, mainClass, filesModificationTime))
         container.args?.let { setProgramArguments(it) }
         setEnvironment(container.environment)
-        setExposedPorts(container.ports.flatMap(::parsePorts).toSet())
+        setExposedPorts(exposedPorts)
         setVolumes(container.volumes.map(AbsoluteUnixPath::get).toSet())
         setLabels(container.labels)
         setUser(container.user)
@@ -517,11 +518,24 @@ internal fun ExtraDirectory.toLayer(modificationTime: Instant): FileEntriesLayer
     return builder.build()
 }
 
-/** Parses `8080`, `8080/udp` or `1000-1003[/tcp]` like the Jib plugins do. */
-private fun parsePorts(spec: String): List<Port> {
-    val (range, protocol) = spec.split("/", limit = 2).let { it[0] to it.getOrElse(1) { "tcp" } }
-    val bounds = range.split("-").map { it.trim().toInt() }
-    return (bounds.first()..bounds.last()).map { Port.parseProtocol(it, protocol) }
+private val PORT_SPEC = Regex("""([0-9]+)(?:\s*-\s*([0-9]+))?\s*(?:/(tcp|udp))?""", RegexOption.IGNORE_CASE)
+
+private fun parsePorts(specs: List<String>): Set<Port> = buildSet {
+    specs.forEachIndexed { index, spec ->
+        val field = "container.ports[$index] '$spec'"
+        val match = requireNotNull(PORT_SPEC.matchEntire(spec.trim())) {
+            "Invalid $field. Expected a port or range with optional /tcp or /udp, e.g. 8080 or 1000-1003/udp."
+        }
+        val (start, end, protocol) = match.destructured
+        val first = start.toIntOrNull()
+        val last = end.ifEmpty { start }.toIntOrNull()
+        require(first != null && first in 1..65535 && last != null && last in 1..65535) {
+            "Invalid $field. Port numbers must be between 1 and 65535."
+        }
+        require(first <= last) { "Invalid $field. The end of a port range must be at least its start." }
+        val udp = protocol.equals("udp", ignoreCase = true)
+        for (port in first..last) add(if (udp) Port.udp(port) else Port.tcp(port))
+    }
 }
 
 internal fun parseFilesModificationTime(value: String): Instant = when (value) {

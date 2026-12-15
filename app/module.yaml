@@ -1,0 +1,22 @@
+product: jvm/app
+
+dependencies:
+  - $ktor.server.netty
+  - ch.qos.logback:logback-classic:1.5.35
+
+settings:
+  ktor:
+    enabled: true
+    version: 3.6.2
+  publishing:
+    version: 1.0.0
+
+plugins:
+  jib-plugin:
+    enabled: true
+    to:
+      image: ghcr.io/my-org/my-app # replace before running publishImage
+    application:
+      jvmFlags: [-XX:MaxRAMPercentage=75]
+    container:
+      ports: ["8080"]

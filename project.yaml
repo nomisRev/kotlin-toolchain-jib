@@ -1,2 +1,6 @@
 modules:
+  - app
+  - jib-plugin
+
+plugins:
   - jib-plugin

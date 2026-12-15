@@ -1,12 +1,18 @@
-# Local Jib plugin
+# Jib plugin for the Kotlin Toolchain
 
-The Jib plugin provides first-class container image creation for Kotlin Toolchain modules using Google Jib Core. The API consolidation defined in [0023](proposals/PROPOSED_FIX_0023.md) is implemented.
+The Jib plugin provides first-class container image creation for Kotlin Toolchain modules using Google Jib Core. It works for any JVM application. This repository is a living example that accompanies the KLIP "Ktor on the Kotlin Toolchain". Nothing is published from it.
+
+- `jib-plugin`: the plugin
+- `app`: a sample Ktor application that uses it
+- `proposals`: design notes for implemented and planned features
 
 `libs.versions.toml` pins Jib Core 0.28.2, and the root wrapper pins Kotlin Toolchain 0.12.2.
 
-Read root `project.yaml` for registration, `auth-demo/module.yaml` for enablement, then `plugins/jib-plugin/plugin.yaml` and `plugins/jib-plugin/src/JibBuild.kt`. Tasks receive the module's typed artifacts rather than guessing build output paths.
+Start at `jib-plugin/plugin.yaml` and `jib-plugin/src/JibBuild.kt`. Run the plugin tests with `./kotlin test -m jib-plugin`.
 
-From `avans-college`:
+To use the plugin, copy `jib-plugin` and the `jib-core` entry of `libs.versions.toml` into a project, list the directory under both `modules` and `plugins` in `project.yaml`, and enable it in the application's `module.yaml` (see [Configuration schema](#configuration-schema)). Tasks receive the module's typed artifacts rather than guessing build output paths.
+
+Try it with the sample application. Replace `to.image` in `app/module.yaml` before publishing:
 
 ```sh
 ./kotlin check
@@ -20,13 +26,11 @@ From `avans-college`:
 ./kotlin do publishImage
 ```
 
-Every build prints what it builds (image and where its name and tag came from, base image, platform, entrypoint) and, afterwards, the digest, where the image went and what to do next: a pasteable `docker load` command for a tarball, `./kotlin do runDocker` after `loadImage`, and `<image>@<digest>` after a push. Environment variables and credentials appear by name only. `runDocker` names the container after the module (`docker ps` shows `auth-demo`).
+Every build prints what it builds (image and where its name and tag came from, base image, platform, entrypoint) and, afterwards, the digest, where the image went and what to do next: a pasteable `docker load` command for a tarball, `./kotlin do runDocker` after `loadImage`, and `<image>@<digest>` after a push. Environment variables and credentials appear by name only. `runDocker` names the container after the module (`docker ps` shows `app`).
 
 All image tasks of a module share one Jib layer cache, `build/tasks/_<module>_jib-cache`, so switching between `buildImage`, `loadImage` and `publishImage` only rebuilds changed layers.
 
-The explicit task form is `./kotlin task :auth-demo:buildImage@jib-plugin`. `buildImage` writes `build/tasks/_auth-demo_buildImage@jib-plugin/jib-image.tar` with this wrapper. That is this task's output, not a promised stable compiler artifact directory.
-
-See [auth-demo: Docker Hub and Render](../auth-demo/README.md#docker-hub-and-render) for credentials and Render runtime configuration.
+The explicit task form is `./kotlin task :app:buildImage@jib-plugin`. `buildImage` writes `build/tasks/_app_buildImage@jib-plugin/jib-image.tar` with this wrapper. That is this task's output, not a promised stable compiler artifact directory.
 
 ## Configuration schema
 
@@ -55,9 +59,9 @@ plugins:
 
 Target image reference resolution:
 
-1. `to.image` with a tag or digest is used as is.
+1. `to.image` with a tag is used as is.
 2. Otherwise the tag is `settings.publishing.version`, or `latest` when the module has no version.
-3. Without `to.image`, the image is named after the module, e.g. `auth-demo:1.0.1`.
+3. Without `to.image`, the image is named after the module, e.g. `app:1.0.0`.
 4. `to.tags` adds tags. `latest` is not added on top of a version tag unless listed.
 5. A digest in `to.image` is rejected: a target's digest is only known after the build.
 6. Pushing (`publishImage`) requires `to.image`.

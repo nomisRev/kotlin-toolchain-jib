@@ -2,22 +2,8 @@
 # Exercise the Toolchain's project model, which validates outputs before task actions run.
 set -eu
 cd "$(dirname "$0")/.."
-project=$(mktemp -d)
-trap 'rm -rf "$project"' EXIT
-cp kotlin project.yaml libs.versions.toml "$project/"
-mkdir "$project/jib-plugin" "$project/app"
-cp -R jib-plugin/src jib-plugin/module.yaml jib-plugin/plugin.yaml "$project/jib-plugin/"
-cd "$project"
-unset JIB_OVERRIDES
-mkdir app/src
-echo 'fun main() = println("hello")' > app/src/main.kt
-cat > app/module.yaml <<'YAML'
-product: jvm/app
-plugins:
-  jib-plugin:
-    enabled: true
-    from:
-      image: scratch
+. ./integration-tests/fixture.sh
+cat >> app/module.yaml <<'YAML'
     outputPaths:
       tar: out/demo.tar
       digest: out/demo.digest

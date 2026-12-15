@@ -38,9 +38,10 @@ fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = b
 private fun JibBuild.describeEntrypoint(entrypoint: List<String>?): String {
     if (entrypoint == null) return "none"
     if (container.entrypoint.mode == EntrypointMode.Generated && application.jvmFlags.isNotEmpty()) {
-        val cpIndex = entrypoint.indexOf("-cp")
-        val suffix = if (cpIndex != -1) " " + entrypoint.subList(cpIndex, entrypoint.size).joinToString(" ") else ""
-        return "java (JVM flags from ${jvmFlagsOrigin ?: "module.yaml"})$suffix"
+        // javaEntrypoint appends exactly "-cp", the classpath and the main class after all user flags.
+        val summary = "java (JVM flags from ${jvmFlagsOrigin ?: "module.yaml"})"
+        val suffix = entrypoint.drop(1 + application.jvmFlags.size)
+        return if (suffix.size == 3 && suffix.first() == "-cp") "$summary ${suffix.joinToString(" ")}" else summary
     }
     return entrypoint.joinToString(" ")
 }

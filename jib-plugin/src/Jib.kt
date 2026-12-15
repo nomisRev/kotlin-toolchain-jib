@@ -54,7 +54,6 @@ fun loadImage(
     @Input extraDirectories: ExtraDirectoriesSettings,
     files: FilesSettings,
     dockerClient: DockerClientSettings,
-    @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
     moduleName: String,
     moduleVersion: String?,
@@ -62,7 +61,7 @@ fun loadImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.requireSinglePlatform("loadImage")
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "./kotlin do runDocker")
@@ -82,7 +81,6 @@ fun publishImage(
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
     files: FilesSettings,
-    @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
     moduleName: String,
     moduleVersion: String?,
@@ -90,7 +88,7 @@ fun publishImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     requirePushTarget(build.resolvedExplicitToImage, moduleName, "to.image")
     build.containerize(JibTarget.Registry)
@@ -111,7 +109,6 @@ fun runDocker(
     @Input extraDirectories: ExtraDirectoriesSettings,
     files: FilesSettings,
     dockerClient: DockerClientSettings,
-    @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
     run: RunSettings,
     moduleName: String,
@@ -122,7 +119,7 @@ fun runDocker(
 ) {
     val environment = resolveRunEnvironment(run.environment, run.environmentFromHost, dockerClient.environment)
 
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.requireSinglePlatform("runDocker")
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "starting it with docker run (below)")
@@ -164,7 +161,6 @@ fun imageConfig(
     @Input extraDirectories: ExtraDirectoriesSettings,
     files: FilesSettings,
     dockerClient: DockerClientSettings,
-    @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
     run: RunSettings,
     moduleName: String,
@@ -173,7 +169,7 @@ fun imageConfig(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, extraDirectory, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     println(build.describeConfig())
     val runCommand = dockerRunCommand(
@@ -259,7 +255,7 @@ internal class JibSettingsValues(
     val container: ContainerSettings,
     val extraDirectories: ExtraDirectoriesSettings,
     val files: FilesSettings,
-    val outputPaths: OutputPathsSettings,
+    val outputPaths: OutputPathsSettings? = null,
     val allowInsecureRegistries: Boolean,
 )
 
@@ -479,9 +475,9 @@ internal fun JibSettingsValues.toBuild(
         jvmFlagsOrigin = jvmFlagsOrigin,
         resolvedExplicitToImage = resolvedExplicitToImage,
         outputPaths = OutputPaths(
-            digest = outputPaths.digest ?: defaultOutputs.digest,
-            imageId = outputPaths.imageId ?: defaultOutputs.imageId,
-            imageJson = outputPaths.imageJson ?: defaultOutputs.imageJson,
+            digest = outputPaths?.digest ?: defaultOutputs.digest,
+            imageId = outputPaths?.imageId ?: defaultOutputs.imageId,
+            imageJson = outputPaths?.imageJson ?: defaultOutputs.imageJson,
         ),
     )
 }

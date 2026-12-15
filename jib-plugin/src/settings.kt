@@ -30,7 +30,7 @@ interface JibSettings {
     /** The Docker client used by `loadImage` and `runDocker` (`dockerClient`). */
     val dockerClient: DockerClientSettings
 
-    /** Where image metadata is written (`outputPaths`). Defaults to the task output directory. */
+    /** Tarball and metadata paths for `buildImage`. Defaults to its task output directory. */
     val outputPaths: OutputPathsSettings
 
     /** Allow pushing to and pulling from registries over plain HTTP (`allowInsecureRegistries`). */

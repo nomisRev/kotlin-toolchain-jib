@@ -74,12 +74,8 @@ private fun StringBuilder.row(label: String, value: String) {
     append(label.padEnd(11)).append(value).append('\n')
 }
 
-/**
- * The configuration as `imageConfig`/`jibConfig` print it, including the entrypoint Jib will write.
- * Needs neither Docker nor network access; base image credentials aren't resolved.
- */
+/** Preview the application plan without resolving base credentials or creating a destination. */
 fun JibBuild.describeConfig(): String {
-    validateImages()
     val preview = copy(from = from.copy(credentials = RegistryCredentials()))
     return describe(preview.containerBuilder().toContainerBuildPlan().entrypoint, target = null)
 }

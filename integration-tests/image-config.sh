@@ -15,12 +15,6 @@ expect_rejection() {
     fi
 }
 
-export JIB_OVERRIDES='{"to":{"image":"Invalid Repo"}}'
-expect_rejection 'to.image'
-export JIB_OVERRIDES='{"to":{"tags":["ok","bad tag"]}}'
-expect_rejection 'to.tags[1]'
-unset JIB_OVERRIDES
-
 cat >> app/module.yaml <<'YAML'
     run:
       environment: { MODE: development }

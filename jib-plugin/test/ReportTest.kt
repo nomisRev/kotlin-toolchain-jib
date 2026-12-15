@@ -30,28 +30,19 @@ class ReportTest : TempDirTest() {
     }
 
     @Test
-    fun `inspection and tar builds identify invalid resolved references and tags`() {
-        val invalid = listOf(
-            "from.image" to build().copy(from = JibImage("Invalid Base")),
-            "to.image" to build().copy(to = JibImage("ghcr.io/team/app:bad tag")),
-            "to.tags[1]" to build().copy(tags = listOf("valid", "bad tag")),
-        )
-        for ((field, build) in invalid) {
-            val preview = assertFailsWith<IllegalArgumentException> { build.describeConfig() }
-            val tar = assertFailsWith<IllegalArgumentException> { build.containerize(JibTarget.Tar(tmp.resolve("bad.tar"))) }
-            assertContains(preview.message!!, field)
-            assertContains(tar.message!!, field)
-        }
+    fun `a local tar build ignores unused push credentials`() {
+        val credentials = RegistryCredentials("ci", "PREVIEW_TOKEN", "missing-helper")
+        val build = build().copy(to = JibImage("ghcr.io/team/app:ci", credentials))
+        val tar = tmp.resolve("local.tar")
+        build.containerize(JibTarget.Tar(tar))
+        assertContains(ImageTar.read(tar).manifest, "ghcr.io/team/app:ci")
     }
 
     @Test
-    fun `inspection catches conflicting credentials without resolving them`() {
-        val credentials = RegistryCredentials("ci", "PREVIEW_TOKEN", "missing-helper")
-        val image = JibImage("ghcr.io/team/app", credentials)
-        for (invalid in listOf(build().copy(from = image), build().copy(to = image))) {
-            val error = assertFailsWith<IllegalArgumentException> { invalid.describeConfig() }
-            assertContains(error.message!!, "not both")
-        }
+    fun `inspection displays resolved tags while Jib validates them at build time`() {
+        val build = build().copy(tags = listOf("bad tag"))
+        assertContains(build.describeConfig(), "+bad tag")
+        assertFailsWith<IllegalArgumentException> { build.containerize(JibTarget.Tar(tmp.resolve("bad.tar"))) }
     }
 
     @Test

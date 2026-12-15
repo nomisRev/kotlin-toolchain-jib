@@ -5,7 +5,6 @@ import com.google.cloud.tools.jib.api.Credential
 import com.google.cloud.tools.jib.api.DockerDaemonImage
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
 import com.google.cloud.tools.jib.api.ImageReference
-import com.google.cloud.tools.jib.api.InvalidImageReferenceException
 import com.google.cloud.tools.jib.api.JavaContainerBuilder
 import com.google.cloud.tools.jib.api.JibContainer
 import com.google.cloud.tools.jib.api.JibContainerBuilder
@@ -186,21 +185,6 @@ fun JibBuild.requireSinglePlatform(operationName: String) {
     }
 }
 
-internal fun parseImageReference(field: String, reference: String): ImageReference = try {
-    ImageReference.parse(reference)
-} catch (e: InvalidImageReferenceException) {
-    throw IllegalArgumentException("Invalid $field '$reference'. Expected an image reference such as ghcr.io/team/app:1.0.", e)
-}
-
-/** Shared by inspection and every destination. No registry access or credential lookup. */
-internal fun JibBuild.validateImages() {
-    from.credentials.validate(parseImageReference("from.image", from.reference))
-    to.credentials.validate(parseImageReference("to.image", to.reference))
-    tags.forEachIndexed { index, tag ->
-        require(ImageReference.isValidTag(tag)) { "Invalid to.tags[$index] '$tag'. Expected an image tag such as 'latest'." }
-    }
-}
-
 /**
  * Builds the image into [target], printing what is built before and where it went after.
  * [nextStep] replaces the default hint after a Docker daemon build (e.g. `./kotlin do runDocker`).
@@ -211,7 +195,6 @@ fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibConta
         is JibTarget.DockerDaemon -> requireSinglePlatform(if (nextStep?.contains("runDocker") == true) "runDocker" else "loadImage")
         JibTarget.Registry -> Unit
     }
-    validateImages()
     val containerizer = when (target) {
         JibTarget.Registry -> Containerizer.to(to.toRegistryImage())
         is JibTarget.DockerDaemon -> Containerizer.to(
@@ -593,17 +576,13 @@ internal sealed interface ExplicitCredential {
     data class Helper(val executable: String) : ExplicitCredential
 }
 
-private fun RegistryCredentials.validate(image: ImageReference) {
+internal fun RegistryCredentials.resolve(image: ImageReference, getenv: (String) -> String? = System::getenv): ExplicitCredential? {
     require((username == null) == (passwordFromHost == null)) {
         "Incomplete credentials for $image: set both 'username' and 'passwordFromHost', or neither to use `docker login` credentials"
     }
     require(credHelper == null || username == null) {
         "Set either 'username'/'passwordFromHost' or 'credHelper' for $image, not both"
     }
-}
-
-internal fun RegistryCredentials.resolve(image: ImageReference, getenv: (String) -> String? = System::getenv): ExplicitCredential? {
-    validate(image)
     return when {
         username != null -> {
             val password = getenv(passwordFromHost!!)

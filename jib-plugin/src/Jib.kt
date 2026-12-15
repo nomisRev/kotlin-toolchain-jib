@@ -1,5 +1,6 @@
 package io.ktor.toolchain.jib
 
+import com.google.cloud.tools.jib.api.ImageReference
 import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
 import org.jetbrains.amper.plugins.Classpath
@@ -501,8 +502,8 @@ internal fun JibSettingsValues.toBuild(
 }
 
 private fun requireSameRegistry(side: String, configured: String, resolved: String) {
-    val original = parseImageReference("$side.image", configured).registry
-    val target = parseImageReference("$side.image", resolved).registry
+    val original = ImageReference.parse(configured).registry
+    val target = ImageReference.parse(resolved).registry
     require(original.equals(target, ignoreCase = true)) {
         "JIB_OVERRIDES cannot change '$side.image' from registry '$original' to '$target' with explicit credentials. " +
             "Use the same registry or remove '$side.auth' or '$side.credHelper' to use Docker's registry-specific credentials."

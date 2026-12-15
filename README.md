@@ -11,7 +11,7 @@ The Jib plugin provides first-class container image creation for Kotlin Toolchai
 Start at `jib-plugin/plugin.yaml` and `jib-plugin/src/JibBuild.kt`. Run the plugin tests with `./kotlin test -m jib-plugin`.
 Run `sh integration-tests/output-paths.sh` to check custom outputs in a temporary project using the real wrapper and a `scratch` base.
 Run `sh integration-tests/extra-directories.sh` to check automatic discovery, explicit mappings and disabling extra files.
-Run `sh integration-tests/image-config.sh` to check offline inspection of target references, tags and run environment settings.
+Run `sh integration-tests/image-config.sh` to check offline inspection and run environment conflicts.
 Run `sh integration-tests/jvm-flags.sh` to verify JVM flags appear in the image, the build log, and the inspection output.
 
 To use the plugin, copy `jib-plugin` and the `jib-core` entry of `libs.versions.toml` into a project, list the directory under both `modules` and `plugins` in `project.yaml`, and enable it in the application's `module.yaml` (see [Configuration schema](#configuration-schema)). Tasks receive the module's typed artifacts rather than guessing build output paths.
@@ -20,7 +20,7 @@ Try it with the sample application. Replace `to.image` in `app/module.yaml` befo
 
 ```sh
 ./kotlin check
-# Validate and print the resolved configuration without contacting Docker or a registry
+# Preview the resolved configuration without contacting Docker or a registry
 ./kotlin do imageConfig
 ./kotlin do buildImage
 # Load the image into the local Docker daemon
@@ -30,7 +30,7 @@ Try it with the sample application. Replace `to.image` in `app/module.yaml` befo
 ./kotlin do publishImage
 ```
 
-`imageConfig` validates the resolved image references, additional tags, credential settings and run environment names. It can preview a private image without reading registry tokens or running credential helpers. A successful preview does not verify registry access, the existence of the base image or Docker availability.
+`imageConfig` previews the image plan and checks the environment names used by `runDocker`. It can display a private image without reading registry tokens or running credential helpers. Jib checks the destination reference and additional tags when you build. Only `publishImage` resolves push credentials.
 
 Every build prints what it builds (image and where its name and tag came from, base image, platform, entrypoint) and, afterwards, the digest, where the image went and what to do next: a pasteable `docker load` command for a tarball, `./kotlin do runDocker` after `loadImage`, and `<image>@<digest>` after a push. Environment variables and credentials appear by name only. `runDocker` names the container after the module (`docker ps` shows `app`).
 

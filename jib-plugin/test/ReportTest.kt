@@ -2,6 +2,7 @@ package io.ktor.toolchain.jib
 
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -26,6 +27,31 @@ class ReportTest : TempDirTest() {
         assertContains(config, "username 'me', token from host variable \$DOCKERHUB_TOKEN")
         assertContains(config, "Platform   linux/amd64")
         assertFalse("s3cr3t-value" in config)
+    }
+
+    @Test
+    fun `inspection and tar builds identify invalid resolved references and tags`() {
+        val invalid = listOf(
+            "from.image" to build().copy(from = JibImage("Invalid Base")),
+            "to.image" to build().copy(to = JibImage("ghcr.io/team/app:bad tag")),
+            "to.tags[1]" to build().copy(tags = listOf("valid", "bad tag")),
+        )
+        for ((field, build) in invalid) {
+            val preview = assertFailsWith<IllegalArgumentException> { build.describeConfig() }
+            val tar = assertFailsWith<IllegalArgumentException> { build.containerize(JibTarget.Tar(tmp.resolve("bad.tar"))) }
+            assertContains(preview.message!!, field)
+            assertContains(tar.message!!, field)
+        }
+    }
+
+    @Test
+    fun `inspection catches conflicting credentials without resolving them`() {
+        val credentials = RegistryCredentials("ci", "PREVIEW_TOKEN", "missing-helper")
+        val image = JibImage("ghcr.io/team/app", credentials)
+        for (invalid in listOf(build().copy(from = image), build().copy(to = image))) {
+            val error = assertFailsWith<IllegalArgumentException> { invalid.describeConfig() }
+            assertContains(error.message!!, "not both")
+        }
     }
 
     @Test

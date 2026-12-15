@@ -78,5 +78,8 @@ private fun StringBuilder.row(label: String, value: String) {
  * The configuration as `imageConfig`/`jibConfig` print it, including the entrypoint Jib will write.
  * Needs neither Docker nor network access; base image credentials aren't resolved.
  */
-fun JibBuild.describeConfig(): String =
-    describe(copy(from = from.copy(credentials = RegistryCredentials())).containerBuilder().toContainerBuildPlan().entrypoint, target = null)
+fun JibBuild.describeConfig(): String {
+    validateImages()
+    val preview = copy(from = from.copy(credentials = RegistryCredentials()))
+    return describe(preview.containerBuilder().toContainerBuildPlan().entrypoint, target = null)
+}

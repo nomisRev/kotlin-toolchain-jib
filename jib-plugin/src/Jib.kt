@@ -1,6 +1,5 @@
 package io.ktor.toolchain.jib
 
-import com.google.cloud.tools.jib.api.ImageReference
 import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
 import org.jetbrains.amper.plugins.Classpath
@@ -172,13 +171,14 @@ fun imageConfig(
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+    val runNames = validateRunEnvironment(run.environment, run.environmentFromHost, dockerClient.environment)
     println(build.describeConfig())
     val runCommand = dockerRunCommand(
         executable = dockerClient.executable ?: "docker",
         name = repositoryNameOf(moduleName),
         image = build.to.reference,
         portMappings = runPorts(run.ports),
-        runEnvironment = (run.environment.keys + run.environmentFromHost.keys).associateWith { "" }, // names only
+        runEnvironment = runNames.associateWith { "" }, // names only
     )
     println("runDocker  ${runCommand.command.joinToString(" ")}")
     if (build.resolvedExplicitToImage == null) println("Note: 'publishImage' needs 'to.image'; the other tasks use the reference above.")
@@ -194,6 +194,24 @@ internal data class RunEnvironment(
 /** `run.ports`: unset publishes `8080:8080`; `[]` publishes nothing. */
 internal fun runPorts(ports: List<String>?): List<String> = ports ?: listOf("8080:8080")
 
+private fun validateRunEnvironment(
+    environment: Map<String, String>,
+    environmentFromHost: Map<String, String>,
+    dockerClientEnvironment: Map<String, String>,
+): Set<String> {
+    val inBoth = environment.keys intersect environmentFromHost.keys
+    require(inBoth.isEmpty()) {
+        "${inBoth.joinToString()} set in both 'run.environment' and 'run.environmentFromHost'; a container variable can come from only one of them"
+    }
+    val names = environment.keys + environmentFromHost.keys
+    val clashing = names.filter { it.startsWith("DOCKER_") || it in dockerClientEnvironment }
+    require(clashing.isEmpty()) {
+        "${clashing.joinToString()} in 'run' would also configure the docker CLI that runs the container. " +
+            "Rename the variable for the container, or set it with 'container.environment'."
+    }
+    return names
+}
+
 /**
  * Resolves `run.environment` and `.environmentFromHost` for `runDocker`. Fails if a name is in both; `container.environment` is baked in already.
  * The values travel in the `docker` process environment, so a name the `docker` CLI reads itself (`DOCKER_HOST`, …) is rejected.
@@ -204,15 +222,7 @@ internal fun resolveRunEnvironment(
     dockerClientEnvironment: Map<String, String> = emptyMap(),
     getenv: (String) -> String? = System::getenv,
 ): RunEnvironment {
-    val inBoth = environment.keys intersect environmentFromHost.keys
-    require(inBoth.isEmpty()) {
-        "${inBoth.joinToString()} set in both 'run.environment' and 'run.environmentFromHost'; a container variable can come from only one of them"
-    }
-    val clashing = (environment.keys + environmentFromHost.keys).filter { it.startsWith("DOCKER_") || it in dockerClientEnvironment }
-    require(clashing.isEmpty()) {
-        "${clashing.joinToString()} in 'run' would also configure the docker CLI that runs the container. " +
-            "Rename the variable for the container, or set it with 'container.environment'."
-    }
+    validateRunEnvironment(environment, environmentFromHost, dockerClientEnvironment)
     val hostValues = environmentFromHost.mapValues { (_, hostName) -> getenv(hostName) }
     return RunEnvironment(
         values = environment + hostValues.filterValues { it != null }.mapValues { it.value!! },
@@ -491,8 +501,8 @@ internal fun JibSettingsValues.toBuild(
 }
 
 private fun requireSameRegistry(side: String, configured: String, resolved: String) {
-    val original = ImageReference.parse(configured).registry
-    val target = ImageReference.parse(resolved).registry
+    val original = parseImageReference("$side.image", configured).registry
+    val target = parseImageReference("$side.image", resolved).registry
     require(original.equals(target, ignoreCase = true)) {
         "JIB_OVERRIDES cannot change '$side.image' from registry '$original' to '$target' with explicit credentials. " +
             "Use the same registry or remove '$side.auth' or '$side.credHelper' to use Docker's registry-specific credentials."

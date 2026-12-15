@@ -31,6 +31,8 @@ Try it with the sample application. Replace `to.image` in `app/module.yaml` befo
 
 Every build prints what it builds (image and where its name and tag came from, base image, platform, entrypoint) and, afterwards, the digest, where the image went and what to do next: a pasteable `docker load` command for a tarball, `./kotlin do runDocker` after `loadImage`, and `<image>@<digest>` after a push. Environment variables and credentials appear by name only. `runDocker` names the container after the module (`docker ps` shows `app`).
 
+The Toolchain tracks the conventional `jib/` directory in an incremental `indexJibDirectory` task. This keeps it separate from explicitly configured inputs, including `from: jib`. The index records paths and file hashes even when an explicit mapping replaces the default. Image commands still run on every invocation to pick up `JIB_OVERRIDES`, mutable base images and external actions such as publishing.
+
 All image tasks of a module share one Jib layer cache, `build/tasks/_<module>_jib-cache`, so switching between `buildImage`, `loadImage` and `publishImage` only rebuilds changed layers.
 
 The explicit task form is `./kotlin task :app:buildImage@jib-plugin`. `buildImage` writes `build/tasks/_app_buildImage@jib-plugin/jib-image.tar` with this wrapper. That is this task's output, not a promised stable compiler artifact directory.

@@ -49,7 +49,7 @@ class OverridesTest : TempDirTest() {
             override val from = object : org.jetbrains.amper.plugins.Dependency.Local { override val modulePath = tmp }
             override val sourceDirectories = emptyList<java.nio.file.Path>()
         },
-        defaultExtraDirectory = tmp.resolve("jib").toString(),
+        directoryIndex = directoryIndex(),
         moduleName = "auth-demo",
         moduleVersion = moduleVersion,
         moduleJdkVersion = moduleJdkVersion,

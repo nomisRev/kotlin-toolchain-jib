@@ -1,5 +1,6 @@
 package io.ktor.toolchain.jib
 
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -142,6 +143,48 @@ class EntrypointTest : TempDirTest() {
     }
 
     // 0016
+
+    @Test
+    fun `Java launcher reads paths with spaces as one classpath argument`() {
+        checkLauncherClasspath("/extra files", "/my app", "my dependency.jar")
+    }
+
+    @Test
+    fun `Java launcher preserves quotes, comment markers and backslashes in the classpath`() {
+        checkLauncherClasspath("/extra/it's#1/\"quoted\"/a\\b")
+    }
+
+    @Test
+    fun `Java launcher preserves control characters inside classpath entries`() {
+        checkLauncherClasspath("/extra/a\tb\nc\rd\u000Ce")
+    }
+
+    private fun checkLauncherClasspath(extra: String, root: String = "/app", dependency: String = "dep.jar") {
+        val probe = tmp.resolve("PrintClasspath.java").write("""
+            class PrintClasspath {
+                public static void main(String[] args) {
+                    System.out.print(System.getProperty("java.class.path"));
+                }
+            }
+        """.trimIndent())
+        val java = Path.of(System.getProperty("java.home"), "bin", "java")
+        val plan = jibBuild(
+            application = JibApplicationConfig(root = root, extraClasspath = listOf(extra)),
+            dependencies = listOf(jar("lib/$dependency")),
+        ).plan()
+        val file = plan.entry("$root/jib-classpath-file").sourceFile
+        val process = ProcessBuilder(java.toString(), "-cp", "@$file", probe.toString())
+            .redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        val output = process.inputStream.bufferedReader().readText()
+        assertEquals(0, process.waitFor(), output)
+        assertEquals("$extra:$root/classes:$root/libs/$dependency", output)
+    }
+
+    @Test
+    fun `Java 8 passes spaces directly to the launcher without argument file quoting`() {
+        val plan = jibBuild(application = JibApplicationConfig(root = "/my app"), targetJavaVersion = 8).plan()
+        assertEquals(listOf("java", "-cp", "/my app/classes", "app.MainKt"), plan.entrypoint)
+    }
 
     @Test
     fun `Java 9+ reads the classpath from the argument file, listing every JAR in order`() {

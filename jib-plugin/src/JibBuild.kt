@@ -45,8 +45,6 @@ data class JibPlatform(
         require(os.isNotBlank()) { "Platform 'os' cannot be blank" }
         require(architecture.isNotBlank()) { "Platform 'architecture' cannot be blank" }
     }
-
-    override fun toString(): String = "$os/$architecture"
 }
 
 data class RegistryCredentials(
@@ -156,25 +154,9 @@ fun mainClassOf(jar: Path): String? = JarFile(jar.toFile()).use { file ->
 }
 
 /**
- * Validates that at most one platform is configured for operations that do not support multi-platform outputs.
- */
-private fun JibBuild.requireSinglePlatform(operationName: String) {
-    require(platforms.size <= 1) {
-        val platformsStr = platforms.joinToString { "$it" }
-        "Building multiple platforms ($platformsStr) is not supported by '$operationName'. " +
-            "Local and tarball outputs require a single platform; use 'publishImage' to push multi-platform images to a registry."
-    }
-}
-
-/**
  * Builds the image into [target] and reports the result.
  */
 fun JibBuild.containerize(target: JibTarget): JibContainer {
-    when (target) {
-        is JibTarget.Tar -> requireSinglePlatform("buildImage")
-        is JibTarget.DockerDaemon -> requireSinglePlatform("loadImage")
-        JibTarget.Registry -> Unit
-    }
     val containerizer = when (target) {
         JibTarget.Registry -> Containerizer.to(to.toRegistryImage())
         is JibTarget.DockerDaemon -> Containerizer.to(

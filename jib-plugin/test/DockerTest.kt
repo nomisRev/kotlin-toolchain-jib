@@ -115,25 +115,6 @@ class DockerTest {
     }
 
     @Test
-    fun `multi-platform builds fail early for local and tarball operations`() {
-        val multiBuild = values(
-            from = baseImage(platforms = listOf(platform("linux", "amd64"), platform("linux", "arm64"))),
-        ).build()
-
-        val errTar = assertFailsWith<IllegalArgumentException> {
-            multiBuild.containerize(JibTarget.Tar(tmp.resolve("out.tar")))
-        }
-        assertContains(errTar.message!!, "Building multiple platforms (linux/amd64, linux/arm64) is not supported")
-        assertContains(errTar.message!!, "publishImage")
-
-        val errDaemon = assertFailsWith<IllegalArgumentException> {
-            multiBuild.containerize(JibTarget.DockerDaemon())
-        }
-        assertContains(errDaemon.message!!, "Building multiple platforms (linux/amd64, linux/arm64) is not supported")
-        assertContains(errDaemon.message!!, "publishImage")
-    }
-
-    @Test
     fun `to credentials come from a credential helper`() {
         val helper = object : CredHelperSettings {
             override val helper = "ecr-login"

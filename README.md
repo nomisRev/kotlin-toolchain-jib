@@ -47,6 +47,7 @@ The explicit task form is `./kotlin task :app:buildImage@jib-plugin`. `buildImag
 The `jib-plugin` settings configure image creation: `from`, `to`, `application`, `container`, `extraDirectories`, `dockerClient`, `outputPaths`, and `allowInsecureRegistries`.
 
 - `from.javaVersion`: picks the default base image `eclipse-temurin:<javaVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `javaVersion` passes the check and fails at runtime.
+- `from.platforms` defaults to `linux/amd64`. For `buildImage`, specify only one platform. With multiple platforms, `loadImage` lets Jib choose the image matching the Docker engine's OS and architecture. Jib warns and uses the first image if none match. Use `publishImage` for multi-platform registry output.
 - `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
   On Java 9+, the launcher reads the raw classpath from `jib-classpath-file`. Avoid spaces, quotes, backslashes and `#` in image classpath entries because Java interprets them as argument file syntax.
   Jib’s build log and the image entrypoint include `application.jvmFlags`. Keep secrets out of JVM flags.

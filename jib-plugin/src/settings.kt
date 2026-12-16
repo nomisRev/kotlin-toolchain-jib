@@ -57,7 +57,7 @@ interface BaseImageSettings {
     /** Docker Credential Helper used to pull the base image. */
     val credHelper: CredHelperSettings?
 
-    /** Platforms to build for. Multiple platforms require a registry base and target image. Defaults to `linux/amd64`. */
+    /** Platforms for Jib, defaulting to `linux/amd64`. Tar output requires one platform. Docker loads one matching image or the first available. */
     val platforms: List<PlatformSettings>
         get() = emptyList()
 }

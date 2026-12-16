@@ -92,33 +92,6 @@ fun publishImage(
     build.containerize(JibTarget.Registry)
 }
 
-/** `imageConfig`: prints the resolved image configuration. Needs neither Docker nor network access. */
-@TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
-fun imageConfig(
-    @Input runtimeClasspath: Classpath,
-    @Input jar: CompilationArtifact,
-    @Input classes: CompilationArtifact,
-    @Input resources: ModuleSources,
-    @Input directoryIndex: Path,
-    from: BaseImageSettings,
-    to: TargetImageSettings,
-    application: ApplicationSettings,
-    container: ContainerSettings,
-    @Input extraDirectories: ExtraDirectoriesSettings,
-    files: FilesSettings,
-    allowInsecureRegistries: Boolean,
-    moduleName: String,
-    moduleVersion: String?,
-    moduleJdkVersion: Int,
-    moduleJavaRelease: Int?,
-    @Output outputDir: Path,
-) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    println(build.describeConfig())
-    if (to.image == null) println("Note: 'publishImage' needs 'to.image'; the other tasks use the reference above.")
-}
-
 /** The settings a build needs; task actions receive them separately so `Path`s can be declared as inputs or outputs. */
 internal class JibSettingsValues(
     val from: BaseImageSettings,

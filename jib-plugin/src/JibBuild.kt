@@ -181,7 +181,7 @@ private fun JibBuild.requireSinglePlatform(operationName: String) {
 }
 
 /**
- * Builds the image into [target], printing what is built before and where it went after.
+ * Builds the image into [target] and reports the result.
  */
 fun JibBuild.containerize(target: JibTarget): JibContainer {
     when (target) {
@@ -206,9 +206,8 @@ fun JibBuild.containerize(target: JibTarget): JibContainer {
         .setApplicationLayersCache(applicationCacheDir)
         .addEventHandler(LogEvent::class.java, ::log)
 
-    val builder = containerBuilder()
-    println(describe(builder.toContainerBuildPlan().entrypoint, target))
-    val container = builder.containerize(containerizer)
+    files.ownershipWarnings().forEach { println("Warning: $it") }
+    val container = containerBuilder().containerize(containerizer)
     writeOutputs(container)
     println(describeResult(container, target))
     return container

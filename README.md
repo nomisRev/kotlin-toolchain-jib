@@ -11,9 +11,9 @@ The Jib plugin provides first-class container image creation for Kotlin Toolchai
 Start at `jib-plugin/plugin.yaml` and `jib-plugin/src/JibBuild.kt`. Run the plugin tests with `./kotlin test -m jib-plugin`.
 Run `sh integration-tests/output-paths.sh` to check custom outputs in a temporary project using the real wrapper and a `scratch` base.
 Run `sh integration-tests/extra-directories.sh` to check automatic discovery, explicit mappings and disabling extra files.
-Run `sh integration-tests/image-config.sh` to check offline inspection.
+Run `sh integration-tests/commands.sh` to verify the three registered commands.
 Run `sh integration-tests/load-image.sh` to check the Docker client handoff without a daemon.
-Run `sh integration-tests/jvm-flags.sh` to verify JVM flags appear in the image, the build log, and the inspection output.
+Run `sh integration-tests/jvm-flags.sh` to verify JVM flags appear in the image and the Jib build log.
 
 To use the plugin, copy `jib-plugin` and the `jib-core` entry of `libs.versions.toml` into a project, list the directory under both `modules` and `plugins` in `project.yaml`, and enable it in the application's `module.yaml` (see [Configuration schema](#configuration-schema)). Tasks receive the module's typed artifacts rather than guessing build output paths.
 
@@ -21,8 +21,6 @@ Try it with the sample application. Replace `to.image` in `app/module.yaml` befo
 
 ```sh
 ./kotlin check
-# Preview the resolved configuration without contacting Docker or a registry
-./kotlin do imageConfig
 ./kotlin do buildImage
 # Load the image into the local Docker daemon
 ./kotlin do loadImage
@@ -32,9 +30,9 @@ docker run --rm -p 8080:8080 ghcr.io/my-org/my-app:1.0.0
 ./kotlin do publishImage
 ```
 
-`imageConfig` previews the image plan. It can display a private image without reading registry tokens or running credential helpers. Jib checks the destination reference and additional tags when you build. Only `publishImage` resolves push credentials.
+The plugin no longer provides an `imageConfig` preview. Use `buildImage` to produce a local tarball without pushing. Only `publishImage` resolves push credentials. Pulling a private base image can still require credentials.
 
-Each build prints the image, base image, platform and entrypoint. Afterward it prints the digest and a suggested next step. For a tarball this is a `docker load` command. After `loadImage` it suggests a `run --rm` command using the configured Docker client. After a push it prints `<image>@<digest>`.
+Jib logs the container entrypoint during the build. The plugin then prints the digest and a suggested next step. For a tarball this is a `docker load` command. After `loadImage` it suggests a `run --rm` command using the configured Docker client. After a push it prints `<image>@<digest>`.
 
 If you used `runDocker`, remove the `run` block from `module.yaml` and use `loadImage` followed by your container CLI. Supply port mappings and runtime variables there, for example `docker run --rm -p 8080:8080 -e JWT_SECRET <image>` to forward an exported variable. Keep secrets out of `container.environment` because those values are stored in the image.
 
@@ -51,7 +49,7 @@ The `jib-plugin` settings configure image creation: `from`, `to`, `application`,
 - `from.javaVersion`: picks the default base image `eclipse-temurin:<javaVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `javaVersion` passes the check and fails at runtime.
 - `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
   On Java 9+, the launcher reads the raw classpath from `jib-classpath-file`. Avoid spaces, quotes, backslashes and `#` in image classpath entries because Java interprets them as argument file syntax.
-  Build logs, `imageConfig`, and the image entrypoint all include `application.jvmFlags`. Keep secrets out of JVM flags.
+  Jib’s build log and the image entrypoint include `application.jvmFlags`. Keep secrets out of JVM flags.
 - `extraDirectories.paths` defaults to copying the contents of the module's `jib/` directory to the image root when it exists. An explicit list replaces that default. Use `[{ from: jib, into: /srv }]` to change its destination or `[]` to disable copying.
   Jib copies the contents of linked files under the link name, even when the target is outside the source directory. Exclude links to files you don't want in the image. Linked directories appear as empty directories.
 - `files.rules[].pattern` matches the entire container path, preserving case and Unicode spelling on every host. Use `/` as the separator. Within one component, `*` matches zero or more characters, `?` matches one, and `[a-z]` or `[!0-9]` matches one character in or outside a range. Use `{bin,lib}` for alternatives without nesting. Only `**` spans separators, so `/app/**` matches descendants and excludes `/app` itself. The `includes` and `excludes` under `extraDirectories.paths` use the host filesystem's glob syntax.

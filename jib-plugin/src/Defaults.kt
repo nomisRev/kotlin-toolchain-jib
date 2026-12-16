@@ -1,9 +1,5 @@
 package io.ktor.toolchain.jib
 
-/*
- * Image naming rules shared by the `jib-plugin` and `ktor-plugin` task actions, following the Jib Gradle plugin.
- */
-
 /** A Docker repository name from a module name: lowercase `[a-z0-9]` separated by `.`, `_`, `__` or `-`s. */
 fun repositoryNameOf(moduleName: String): String {
     val name = moduleName.lowercase()

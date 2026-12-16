@@ -4,7 +4,7 @@ import com.google.cloud.tools.jib.api.JibContainer
 import java.nio.file.Path
 
 /** The result: digest, where the image went, and what to do next. Paths are relative to the working directory when below it. */
-fun JibBuild.describeResult(container: JibContainer, target: JibTarget, workingDir: Path = Path.of("").toAbsolutePath()): String =
+internal fun JibBuild.describeResult(container: JibContainer, target: JibTarget, workingDir: Path = Path.of("").toAbsolutePath()): String =
     buildString {
         row("Digest", container.digest.toString())
         when (target) {
@@ -13,9 +13,9 @@ fun JibBuild.describeResult(container: JibContainer, target: JibTarget, workingD
                 row("Tarball", path.toString())
                 row("Next", "docker load -i '$path'")
             }
-            is JibTarget.DockerDaemon -> {
-                row("Loaded", to.reference)
-                row("Next", "${target.executable ?: "docker"} run --rm ${to.reference}")
+            JibTarget.DockerDaemon -> {
+                row("Loaded", targetImage)
+                row("Next", "${settings.dockerClient.executable ?: "docker"} run --rm ${targetImage}")
             }
             JibTarget.Registry -> row("Pushed", "${container.targetImage}@${container.digest}")
         }

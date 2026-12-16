@@ -7,7 +7,7 @@ import kotlin.test.assertFailsWith
 
 class PortsTest : TempDirTest() {
     private fun exposed(vararg specs: String) =
-        jibBuild(container = JibContainerConfig(ports = specs.toList())).plan().exposedPorts
+        jibBuild(container = containerSettings(ports = specs.toList())).plan().exposedPorts
 
     @Test
     fun `ports expand inclusively and deduplicate by number and protocol`() {

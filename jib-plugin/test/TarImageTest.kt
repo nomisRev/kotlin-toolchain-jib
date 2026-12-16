@@ -1,6 +1,5 @@
 package io.ktor.toolchain.jib
 
-import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import java.nio.file.Files
 import java.util.concurrent.ExecutionException
 import kotlin.io.path.createDirectories
@@ -20,7 +19,7 @@ class TarImageTest : TempDirTest() {
     fun `extra directories can contribute files to the same image directory`() {
         val first = tmp.resolve("first").also { it.resolve("etc/a").write("one") }
         val second = tmp.resolve("second").also { it.resolve("etc/b").write("two") }
-        val build = jibBuild(extraDirectories = listOf(ExtraDirectory(first), ExtraDirectory(second)))
+        val build = jibBuild(extraDirectories = listOf(extraDirectory(first), extraDirectory(second)))
         val tar = tmp.resolve("image.tar")
 
         build.containerize(JibTarget.Tar(tar))
@@ -40,10 +39,10 @@ class TarImageTest : TempDirTest() {
         }
         val build = jibBuild(
             dependencies = listOf(a, b),
-            extraDirectories = listOf(ExtraDirectory(extra, into = "/srv")),
+            extraDirectories = listOf(extraDirectory(extra, into = "/srv")),
             extraPermissions = mapOf(
-                "/srv/data" to FilePermissions.fromOctalString("777"),
-                "/app/**" to FilePermissions.fromOctalString("600"),
+                "/srv/data" to "777",
+                "/app/**" to "600",
             ),
         )
 
@@ -78,7 +77,7 @@ class TarImageTest : TempDirTest() {
 
     @Test
     fun `Jib rejects multiple platforms for a local tar image`() {
-        val build = jibBuild().copy(platforms = listOf(JibPlatform("linux", "amd64"), JibPlatform("linux", "arm64")))
+        val build = jibBuild(from = baseImage("scratch", platforms = listOf(platform("linux", "amd64"), platform("linux", "arm64"))))
 
         val error = assertFailsWith<ExecutionException> {
             build.containerize(JibTarget.Tar(tmp.resolve("multi.tar")))
@@ -88,9 +87,7 @@ class TarImageTest : TempDirTest() {
 
     @Test
     fun `cross-architecture tarball builds successfully and records configured architecture`() {
-        val build = jibBuild().copy(
-            platforms = listOf(JibPlatform("linux", "arm64")),
-        )
+        val build = jibBuild(from = baseImage("scratch", platforms = listOf(platform("linux", "arm64"))))
         val tar = tmp.resolve("arm64-image.tar")
         build.containerize(JibTarget.Tar(tar))
         val image = ImageTar.read(tar)

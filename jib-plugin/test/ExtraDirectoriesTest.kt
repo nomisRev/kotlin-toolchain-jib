@@ -1,7 +1,6 @@
 package io.ktor.toolchain.jib
 
 import com.google.cloud.tools.jib.api.buildplan.FileEntriesLayer
-import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import java.nio.file.Files
 import java.time.Instant
 import kotlin.io.path.createDirectories
@@ -21,7 +20,7 @@ class ExtraDirectoriesTest : TempDirTest() {
     fun `an empty folder is an entry with default directory permissions`() {
         val dir = tmp.resolve("extra").also { it.resolve("data").createDirectories() }
 
-        val layer = ExtraDirectory(dir, into = "/app").toLayer()
+        val layer = extraDirectory(dir, into = "/app").toLayer()
 
         assertEquals(listOf("/app/data"), layer.paths())
         assertTrue(layer.entries.single().sourceFile.isDirectory())
@@ -35,8 +34,8 @@ class ExtraDirectoriesTest : TempDirTest() {
         dir.resolve("data/readme.txt").write("x")
 
         val build = jibBuild(
-            extraDirectories = listOf(ExtraDirectory(dir, into = "/app")),
-            extraPermissions = mapOf("/app/data" to FilePermissions.fromOctalString("777")),
+            extraDirectories = listOf(extraDirectory(dir, into = "/app")),
+            extraPermissions = mapOf("/app/data" to "777"),
         )
         val plan = build.plan()
 
@@ -51,12 +50,12 @@ class ExtraDirectoriesTest : TempDirTest() {
         dir.resolve("conf/app.conf").write("x")
 
         val build = jibBuild(
-            extraDirectories = listOf(ExtraDirectory(dir, into = "/app")),
+            extraDirectories = listOf(extraDirectory(dir, into = "/app")),
             extraPermissions = mapOf(
-                "/app/bin/*" to FilePermissions.fromOctalString("750"),
-                "/app/bin/*.sh" to FilePermissions.fromOctalString("755"),
-                "/app/conf/**" to FilePermissions.fromOctalString("600"),
-                "/app/conf/app.conf" to FilePermissions.fromOctalString("640"),
+                "/app/bin/*" to "750",
+                "/app/bin/*.sh" to "755",
+                "/app/conf/**" to "600",
+                "/app/conf/app.conf" to "640",
             ),
         )
         val plan = build.plan()
@@ -73,8 +72,8 @@ class ExtraDirectoriesTest : TempDirTest() {
         dir.resolve("cache/tmp.bin").write("c")
         dir.resolve("empty").createDirectories()
 
-        val included = ExtraDirectory(dir, includes = listOf("*.sh")).toLayer()
-        val excluded = ExtraDirectory(dir, excludes = listOf("cache/**")).toLayer()
+        val included = extraDirectory(dir, includes = listOf("*.sh")).toLayer()
+        val excluded = extraDirectory(dir, excludes = listOf("cache/**")).toLayer()
 
         assertEquals(listOf("/a.sh"), included.paths())
         assertEquals(listOf("/a.sh", "/b.txt", "/cache", "/empty"), excluded.paths())
@@ -86,7 +85,7 @@ class ExtraDirectoriesTest : TempDirTest() {
         val dir = tmp.resolve("extra").createDirectories()
         Files.createSymbolicLink(dir.resolve("linked"), real)
 
-        val layer = ExtraDirectory(dir, into = "/app").toLayer()
+        val layer = extraDirectory(dir, into = "/app").toLayer()
 
         // The link itself is an entry; its contents are not walked.
         assertEquals(listOf("/app/linked"), layer.paths())
@@ -98,7 +97,7 @@ class ExtraDirectoriesTest : TempDirTest() {
         val dir = tmp.resolve("extra").createDirectories()
         val target = dir.resolve("target.txt").write("content")
         Files.createSymbolicLink(dir.resolve("link.txt"), target.fileName)
-        val build = jibBuild(extraDirectories = listOf(ExtraDirectory(dir, includes = listOf("link.txt"))))
+        val build = jibBuild(extraDirectories = listOf(extraDirectory(dir, includes = listOf("link.txt"))))
         val tar = tmp.resolve("image.tar")
         build.containerize(JibTarget.Tar(tar))
 
@@ -114,7 +113,7 @@ class ExtraDirectoriesTest : TempDirTest() {
         Files.createSymbolicLink(dir.resolve("link.txt"), dir.relativize(outside))
         val tar = tmp.resolve("image.tar")
 
-        jibBuild(extraDirectories = listOf(ExtraDirectory(dir))).containerize(JibTarget.Tar(tar))
+        jibBuild(extraDirectories = listOf(extraDirectory(dir))).containerize(JibTarget.Tar(tar))
 
         val entry = ImageTar.read(tar).layerEntries.getValue("/link.txt")
         assertEquals("outside", entry.content.decodeToString())
@@ -122,7 +121,7 @@ class ExtraDirectoriesTest : TempDirTest() {
 
     @Test
     fun `a missing extra directory fails clearly`() {
-        val error = assertFailsWith<IllegalArgumentException> { ExtraDirectory(tmp.resolve("absent")).toLayer() }
+        val error = assertFailsWith<IllegalArgumentException> { extraDirectory(tmp.resolve("absent")).toLayer() }
         assertContains(error.message!!, "does not exist")
     }
 }

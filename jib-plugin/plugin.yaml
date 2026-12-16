@@ -2,58 +2,64 @@
 tasks:
   buildImage:
     action: !io.ktor.toolchain.jib.buildImage
-      runtimeClasspath: ${module.runtimeClasspath}
-      jar: ${module.jar}
-      classes: ${module.classes}
-      resources: ${module.resources}
-      from: ${pluginSettings.from}
-      to: ${pluginSettings.to}
-      application: ${pluginSettings.application}
-      container: ${pluginSettings.container}
-      extraDirectories: ${pluginSettings.extraDirectories}
+      app:
+        runtimeClasspath: ${module.runtimeClasspath}
+        jar: ${module.jar}
+        classes: ${module.classes}
+        resources: ${module.resources}
+        name: ${module.name}
+        version: ${module.settings.publishing.version}
+        jdkVersion: ${module.settings.jvm.jdk.version}
+        javaRelease: ${module.settings.jvm.release}
+      settings:
+        from: ${pluginSettings.from}
+        to: ${pluginSettings.to}
+        application: ${pluginSettings.application}
+        container: ${pluginSettings.container}
+        extraDirectories: ${pluginSettings.extraDirectories}
+        allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       outputPaths: ${pluginSettings.outputPaths}
-      allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
-      moduleName: ${module.name}
-      moduleVersion: ${module.settings.publishing.version}
-      moduleJdkVersion: ${module.settings.jvm.jdk.version}
-      moduleJavaRelease: ${module.settings.jvm.release}
       outputDir: ${taskOutputDir}
 
   loadImage:
     action: !io.ktor.toolchain.jib.loadImage
-      runtimeClasspath: ${module.runtimeClasspath}
-      jar: ${module.jar}
-      classes: ${module.classes}
-      resources: ${module.resources}
-      from: ${pluginSettings.from}
-      to: ${pluginSettings.to}
-      application: ${pluginSettings.application}
-      container: ${pluginSettings.container}
-      extraDirectories: ${pluginSettings.extraDirectories}
-      dockerClient: ${pluginSettings.dockerClient}
-      allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
-      moduleName: ${module.name}
-      moduleVersion: ${module.settings.publishing.version}
-      moduleJdkVersion: ${module.settings.jvm.jdk.version}
-      moduleJavaRelease: ${module.settings.jvm.release}
+      app:
+        runtimeClasspath: ${module.runtimeClasspath}
+        jar: ${module.jar}
+        classes: ${module.classes}
+        resources: ${module.resources}
+        name: ${module.name}
+        version: ${module.settings.publishing.version}
+        jdkVersion: ${module.settings.jvm.jdk.version}
+        javaRelease: ${module.settings.jvm.release}
+      settings:
+        from: ${pluginSettings.from}
+        to: ${pluginSettings.to}
+        application: ${pluginSettings.application}
+        container: ${pluginSettings.container}
+        extraDirectories: ${pluginSettings.extraDirectories}
+        dockerClient: ${pluginSettings.dockerClient}
+        allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       outputDir: ${taskOutputDir}
 
   publishImage:
     action: !io.ktor.toolchain.jib.publishImage
-      runtimeClasspath: ${module.runtimeClasspath}
-      jar: ${module.jar}
-      classes: ${module.classes}
-      resources: ${module.resources}
-      from: ${pluginSettings.from}
-      to: ${pluginSettings.to}
-      application: ${pluginSettings.application}
-      container: ${pluginSettings.container}
-      extraDirectories: ${pluginSettings.extraDirectories}
-      allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
-      moduleName: ${module.name}
-      moduleVersion: ${module.settings.publishing.version}
-      moduleJdkVersion: ${module.settings.jvm.jdk.version}
-      moduleJavaRelease: ${module.settings.jvm.release}
+      app:
+        runtimeClasspath: ${module.runtimeClasspath}
+        jar: ${module.jar}
+        classes: ${module.classes}
+        resources: ${module.resources}
+        name: ${module.name}
+        version: ${module.settings.publishing.version}
+        jdkVersion: ${module.settings.jvm.jdk.version}
+        javaRelease: ${module.settings.jvm.release}
+      settings:
+        from: ${pluginSettings.from}
+        to: ${pluginSettings.to}
+        application: ${pluginSettings.application}
+        container: ${pluginSettings.container}
+        extraDirectories: ${pluginSettings.extraDirectories}
+        allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       outputDir: ${taskOutputDir}
 
 commands:

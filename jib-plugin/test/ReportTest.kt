@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 class ReportTest : TempDirTest() {
     @Test
     fun `a local tar build ignores unused push credentials`() {
-        val credentials = RegistryCredentials("ci", "MISSING_PUSH_TOKEN", "missing-helper")
-        val build = jibBuild().copy(to = JibImage("ghcr.io/team/app:ci", credentials))
+        val credentials = auth("ci", "MISSING_PUSH_TOKEN")
+        val build = jibBuild(to = targetImage("ghcr.io/team/app:ci", auth = credentials))
         val tar = tmp.resolve("local.tar")
         build.containerize(JibTarget.Tar(tar))
         assertContains(ImageTar.read(tar).manifest, "ghcr.io/team/app:ci")
@@ -17,13 +17,13 @@ class ReportTest : TempDirTest() {
 
     @Test
     fun `Jib validates additional tags at build time`() {
-        val build = jibBuild().copy(tags = listOf("bad tag"))
+        val build = jibBuild(to = targetImage(tags = listOf("bad tag")))
         assertFailsWith<IllegalArgumentException> { build.containerize(JibTarget.Tar(tmp.resolve("bad.tar"))) }
     }
 
     @Test
     fun `a tarball result is a path to paste into docker load`() {
-        val build = jibBuild().copy(to = JibImage("test/image:1.0.1"))
+        val build = jibBuild(to = targetImage("test/image:1.0.1"))
         val tar = tmp.resolve("out/image.tar")
         val container = build.containerize(JibTarget.Tar(tar))
 
@@ -38,11 +38,12 @@ class ReportTest : TempDirTest() {
 
     @Test
     fun `a daemon result suggests running the image with the configured client`() {
-        val build = jibBuild().copy(to = JibImage("test/image:1.0.1"))
+        val build = jibBuild(to = targetImage("test/image:1.0.1"))
         val container = build.containerize(JibTarget.Tar(tmp.resolve("image.tar")))
 
-        val result = build.describeResult(container, JibTarget.DockerDaemon(executable = "podman"))
+        val podman = jibBuild(to = targetImage("test/image:1.0.1"), dockerExecutable = "podman")
+        val result = podman.describeResult(container, JibTarget.DockerDaemon)
         assertContains(result, "Next       podman run --rm test/image:1.0.1")
-        assertContains(build.describeResult(container, JibTarget.DockerDaemon()), "Next       docker run --rm test/image:1.0.1")
+        assertContains(build.describeResult(container, JibTarget.DockerDaemon), "Next       docker run --rm test/image:1.0.1")
     }
 }

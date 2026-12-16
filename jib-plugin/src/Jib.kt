@@ -1,9 +1,8 @@
 package io.ktor.toolchain.jib
 
-import com.google.cloud.tools.jib.api.buildplan.FilePermissions
-import com.google.cloud.tools.jib.api.buildplan.ImageFormat
 import org.jetbrains.amper.plugins.Classpath
 import org.jetbrains.amper.plugins.CompilationArtifact
+import org.jetbrains.amper.plugins.Configurable
 import org.jetbrains.amper.plugins.ExecutionAvoidance
 import org.jetbrains.amper.plugins.Input
 import org.jetbrains.amper.plugins.ModuleSources
@@ -11,213 +10,38 @@ import org.jetbrains.amper.plugins.Output
 import org.jetbrains.amper.plugins.TaskAction
 import java.nio.file.Path
 
-/** `buildImage`: builds the image into a tarball, by default `<outputDir>/jib-image.tar`. */
+/** Artifacts and module defaults supplied by the Toolchain. */
+@Configurable
+interface JvmApp {
+    val runtimeClasspath: Classpath
+    val jar: CompilationArtifact
+    val classes: CompilationArtifact
+    val resources: ModuleSources
+    val name: String
+    val version: String?
+    val jdkVersion: Int
+    val javaRelease: Int?
+}
+
+// The Toolchain must track custom output paths separately from the settings used as inputs.
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun buildImage(
-    @Input runtimeClasspath: Classpath,
-    @Input jar: CompilationArtifact,
-    @Input classes: CompilationArtifact,
-    @Input resources: ModuleSources,
-    from: BaseImageSettings,
-    to: TargetImageSettings,
-    application: ApplicationSettings,
-    container: ContainerSettings,
-    @Input extraDirectories: ExtraDirectoriesSettings,
+    @Input app: JvmApp,
+    @Input settings: JibSettings,
     @Output outputPaths: OutputPathsSettings,
-    allowInsecureRegistries: Boolean,
-    moduleName: String,
-    moduleVersion: String?,
-    moduleJdkVersion: Int,
-    moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    build.containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
+    val tar = outputPaths.tar ?: outputDir.resolve("jib-image.tar")
+    JibBuild(app, settings, outputDir).containerize(JibTarget.Tar(tar, outputPaths))
 }
 
-/** `loadImage`: builds the image into the configured local Docker daemon. */
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
-fun loadImage(
-    @Input runtimeClasspath: Classpath,
-    @Input jar: CompilationArtifact,
-    @Input classes: CompilationArtifact,
-    @Input resources: ModuleSources,
-    from: BaseImageSettings,
-    to: TargetImageSettings,
-    application: ApplicationSettings,
-    container: ContainerSettings,
-    @Input extraDirectories: ExtraDirectoriesSettings,
-    dockerClient: DockerClientSettings,
-    allowInsecureRegistries: Boolean,
-    moduleName: String,
-    moduleVersion: String?,
-    moduleJdkVersion: Int,
-    moduleJavaRelease: Int?,
-    @Output outputDir: Path,
-) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment))
+fun loadImage(@Input app: JvmApp, @Input settings: JibSettings, @Output outputDir: Path) {
+    JibBuild(app, settings, outputDir).containerize(JibTarget.DockerDaemon)
 }
 
-/** `publishImage`: builds the image and pushes it to `to.image`, which is required. */
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
-fun publishImage(
-    @Input runtimeClasspath: Classpath,
-    @Input jar: CompilationArtifact,
-    @Input classes: CompilationArtifact,
-    @Input resources: ModuleSources,
-    from: BaseImageSettings,
-    to: TargetImageSettings,
-    application: ApplicationSettings,
-    container: ContainerSettings,
-    @Input extraDirectories: ExtraDirectoriesSettings,
-    allowInsecureRegistries: Boolean,
-    moduleName: String,
-    moduleVersion: String?,
-    moduleJdkVersion: Int,
-    moduleJavaRelease: Int?,
-    @Output outputDir: Path,
-) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    requirePushTarget(to.image, moduleName, "to.image")
-    build.containerize(JibTarget.Registry)
+fun publishImage(@Input app: JvmApp, @Input settings: JibSettings, @Output outputDir: Path) {
+    requirePushTarget(settings.to.image, app.name, "to.image")
+    JibBuild(app, settings, outputDir).containerize(JibTarget.Registry)
 }
-
-/** The settings a build needs; task actions receive them separately so `Path`s can be declared as inputs or outputs. */
-internal class JibSettingsValues(
-    val from: BaseImageSettings,
-    val to: TargetImageSettings,
-    val application: ApplicationSettings,
-    val container: ContainerSettings,
-    val extraDirectories: ExtraDirectoriesSettings,
-    val outputPaths: OutputPathsSettings? = null,
-    val allowInsecureRegistries: Boolean,
-)
-
-internal fun JibSettingsValues.toBuild(
-    runtimeClasspath: Classpath,
-    jar: CompilationArtifact,
-    classes: CompilationArtifact,
-    resources: ModuleSources,
-    moduleName: String,
-    moduleVersion: String?,
-    moduleJdkVersion: Int,
-    moduleJavaRelease: Int?,
-    outputDir: Path,
-): JibBuild = toBuild(
-    ModuleOutputs(runtimeClasspath.resolvedFiles, jar.artifact, classes.artifact, resources.sourceDirectories),
-    moduleName,
-    moduleVersion,
-    moduleJdkVersion,
-    moduleJavaRelease,
-    outputDir,
-)
-
-internal fun JibSettingsValues.toBuild(
-    module: ModuleOutputs,
-    moduleName: String,
-    moduleVersion: String?,
-    moduleJdkVersion: Int,
-    moduleJavaRelease: Int?,
-    outputDir: Path,
-): JibBuild {
-    val targetJavaVersion = moduleJavaRelease ?: moduleJdkVersion
-    val imageJavaVersion = from.javaVersion ?: moduleJdkVersion
-    if (from.image == null || from.javaVersion != null) {
-        require(imageJavaVersion >= targetJavaVersion) {
-            "You're trying to build an image with Java $imageJavaVersion while the module targets Java $targetJavaVersion. " +
-                "Set 'from.javaVersion' to at least $targetJavaVersion or lower 'settings.jvm.release'."
-        }
-    }
-    val fromImage = from.image ?: defaultBaseImage(imageJavaVersion)
-
-    val entrypointConfig = container.entrypoint
-    val entrypointMode = entrypointConfig?.mode ?: EntrypointModeSetting.Generated
-    val entrypointCommand = entrypointConfig?.command.orEmpty()
-
-    when (entrypointMode) {
-        EntrypointModeSetting.Generated -> {
-            require(entrypointCommand.isEmpty()) {
-                "Entrypoint 'command' is only allowed when entrypoint mode is 'custom', but mode is 'generated'"
-            }
-        }
-        EntrypointModeSetting.Inherit -> {
-            require(entrypointCommand.isEmpty()) {
-                "Entrypoint 'command' is only allowed when entrypoint mode is 'custom', but mode is 'inherit'"
-            }
-        }
-        EntrypointModeSetting.Custom -> {
-            require(entrypointCommand.isNotEmpty()) {
-                "Entrypoint mode 'custom' requires a non-empty 'command'"
-            }
-        }
-    }
-
-    if (entrypointMode != EntrypointModeSetting.Generated) {
-        require(application.jvmFlags.isEmpty()) {
-            "JVM flags ('application.jvmFlags') cannot be configured with entrypoint mode '${entrypointMode.name.lowercase()}'; use mode 'generated' or include JVM flags in the custom command"
-        }
-    }
-
-    val toRef = targetReference(to.image, moduleName, moduleVersion)
-    val defaultOutputs = OutputPaths(outputDir)
-    return JibBuild(
-        module = module,
-        targetJavaVersion = targetJavaVersion,
-        from = JibImage(fromImage, credentials(from.auth, from.credHelper)),
-        to = JibImage(toRef, credentials(to.auth, to.credHelper)),
-        tags = to.tags,
-        platforms = from.platforms.map { JibPlatform(it.os, it.architecture) }.distinct()
-            .ifEmpty { listOf(JibPlatform("linux", "amd64")) },
-        application = JibApplicationConfig(
-            layout = application.layout,
-            mode = application.mode,
-            root = application.root,
-            mainClass = application.mainClass,
-            jvmFlags = application.jvmFlags,
-            extraClasspath = application.extraClasspath,
-        ),
-        container = JibContainerConfig(
-            args = container.args,
-            entrypoint = JibEntrypoint(
-                mode = when (entrypointMode) {
-                    EntrypointModeSetting.Generated -> EntrypointMode.Generated
-                    EntrypointModeSetting.Inherit -> EntrypointMode.Inherit
-                    EntrypointModeSetting.Custom -> EntrypointMode.Custom
-                },
-                command = entrypointCommand,
-            ),
-            environment = container.environment,
-            ports = container.ports,
-            volumes = container.volumes,
-            labels = container.labels,
-            user = container.user,
-            workingDirectory = container.workingDirectory,
-            format = when (container.format) {
-                ImageFormatSetting.Docker -> ImageFormat.Docker
-                ImageFormatSetting.OCI -> ImageFormat.OCI
-            },
-            creationTime = container.creationTime,
-        ),
-        extraDirectories = extraDirectories.paths.map { ExtraDirectory(it.from, it.into, it.includes, it.excludes) },
-        extraPermissions = extraDirectories.permissions.mapValues { FilePermissions.fromOctalString(it.value) },
-        allowInsecureRegistries = allowInsecureRegistries,
-        workDir = outputDir,
-        applicationCacheDir = moduleCacheDir(outputDir, moduleName),
-        outputPaths = OutputPaths(
-            digest = outputPaths?.digest ?: defaultOutputs.digest,
-            imageId = outputPaths?.imageId ?: defaultOutputs.imageId,
-            imageJson = outputPaths?.imageJson ?: defaultOutputs.imageJson,
-        ),
-    )
-}
-
-private fun credentials(auth: AuthSettings?, credHelper: CredHelperSettings?) = RegistryCredentials(
-    username = auth?.username,
-    passwordFromHost = auth?.passwordFromHost,
-    credHelper = credHelper?.helper,
-    credHelperEnvironment = credHelper?.environment.orEmpty(),
-)

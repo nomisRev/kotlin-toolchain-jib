@@ -1,178 +1,127 @@
 package io.ktor.toolchain.jib
 
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
-import org.jetbrains.amper.plugins.Classpath
-import org.jetbrains.amper.plugins.CompilationArtifact
-import org.jetbrains.amper.plugins.Dependency
-import org.jetbrains.amper.plugins.ModuleSources
-import java.nio.file.Path
+import com.google.cloud.tools.jib.api.buildplan.Platform
 import kotlin.io.path.createDirectories
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
+import kotlin.test.assertSame
 
-/** The `jib` settings mapping onto [JibBuild]: defaults, credentials (0005) and the target Java version (0016). */
 class JibSettingsTest : TempDirTest() {
-    private val self = object : Dependency.Local {
-        override val modulePath: Path = tmp
-    }
-    private val runtimeClasspath = object : Classpath {
-        override val dependencies = emptyList<Dependency>()
-        override val resolvedFiles = listOf(tmp.resolve("app.jar"))
-    }
-    private val jar = artifact(tmp.resolve("app.jar"), CompilationArtifact.Kind.Jar)
-    private val classes = artifact(tmp.resolve("classes"), CompilationArtifact.Kind.Classes)
-    private val resources = object : ModuleSources {
-        override val from = self
-        override val sourceDirectories = emptyList<Path>()
-    }
+    @Test
+    fun `build uses the Toolchain settings directly`() {
+        val application = applicationSettings(mainClass = "app.Main")
+        val container = containerSettings(user = "1000:1000")
+        val build = jibBuild(application = application, container = container)
 
-    private fun artifact(path: Path, kind: CompilationArtifact.Kind) = object : CompilationArtifact {
-        override val from = self
-        override val kind = kind
-        override val artifact = path
+        assertSame(application, build.settings.application)
+        assertSame(container, build.settings.container)
+        val plan = build.plan()
+        assertEquals("app.Main", plan.entrypoint!!.last())
+        assertEquals("1000:1000", plan.user)
     }
-
-    private fun values(
-        from: BaseImageSettings = baseImage(),
-        to: TargetImageSettings = targetImage(),
-        application: ApplicationSettings = applicationSettings(),
-        container: ContainerSettings = containerSettings(),
-        extraDirectories: ExtraDirectoriesSettings = object : ExtraDirectoriesSettings {},
-    ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries = false)
-
-    private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
-        toBuild(runtimeClasspath, jar, classes, resources, "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
 
     @Test
     fun `defaults follow the module`() {
-        val build = values().build(moduleJdkVersion = 25)
+        val build = jibBuild(from = baseImage(), to = targetImage(), targetJavaVersion = 25)
 
-        assertEquals("eclipse-temurin:25-jre", build.from.reference)
-        assertEquals("auth-demo:latest", build.to.reference)
+        assertEquals("eclipse-temurin:25-jre", build.baseImage)
+        assertEquals("auth-demo:latest", build.targetImage)
         assertEquals(25, build.targetJavaVersion)
-        assertEquals(tmp.resolve("out/jib-image.digest"), build.outputPaths.digest)
-        assertEquals(ImageFormat.Docker, build.container.format)
-        assertEquals(ApplicationModeSetting.Exploded, build.application.mode)
+        val plan = build.plan()
+        assertEquals(setOf(Platform("amd64", "linux")), plan.platforms)
+        assertEquals(ImageFormat.Docker, plan.format)
+        assertEquals("/app/classes", plan.contentOf("/app/jib-classpath-file"))
     }
 
     @Test
-    fun `release sets the target Java version`() {
-        assertEquals(21, values().build(moduleJdkVersion = 25, moduleJavaRelease = 21).targetJavaVersion)
+    fun `module version and additional tags reach the tar manifest`() {
+        val build = jibBuild(to = targetImage("localhost:5000/demo", tags = listOf("stable")), moduleVersion = "1.0.1")
+        val tar = tmp.resolve("image.tar")
+        build.containerize(JibTarget.Tar(tar))
+
+        val manifest = ImageTar.read(tar).manifest
+        assertContains(manifest, "localhost:5000/demo:1.0.1")
+        assertContains(manifest, "localhost:5000/demo:stable")
+        assertEquals("localhost:5000/demo:rc1", jibBuild(to = targetImage("localhost:5000/demo:rc1"), moduleVersion = "1.0.1").targetImage)
     }
 
     @Test
-    fun `auth maps to a host variable name, never a password`() {
-        val auth = object : AuthSettings {
-            override val username = "me"
-            override val passwordFromHost = "GHCR_TOKEN"
+    fun `from javaVersion picks the base image and release sets the target Java version`() {
+        val build = jibBuild(from = baseImage(javaVersion = 25), javaRelease = 21)
+        assertEquals("eclipse-temurin:25-jre", build.baseImage)
+        assertEquals(21, build.targetJavaVersion)
+    }
+
+    @Test
+    fun `a Java version older than the release is rejected`() {
+        val error = assertFailsWith<IllegalArgumentException> {
+            jibBuild(from = baseImage(javaVersion = 17), targetJavaVersion = 25, javaRelease = 21)
         }
-        val build = values(to = targetImage(image = "ghcr.io/me/app", auth = auth)).build()
+        assertContains(error.message!!, "Java 17")
+        assertContains(error.message!!, "Java 21")
+        assertContains(error.message!!, "'from.javaVersion'")
+    }
 
-        assertEquals("ghcr.io/me/app:latest", build.to.reference)
-        assertEquals(RegistryCredentials(username = "me", passwordFromHost = "GHCR_TOKEN"), build.to.credentials)
-        assertEquals(RegistryCredentials(), build.from.credentials)
+    @Test
+    fun `duplicate platforms are deduplicated in order`() {
+        val arm = platform("linux", "arm64")
+        val amd = platform("linux", "amd64")
+        val plan = jibBuild(from = baseImage("scratch", platforms = listOf(arm, amd, arm))).plan()
+
+        assertEquals(listOf(Platform("arm64", "linux"), Platform("amd64", "linux")), plan.platforms.toList())
+    }
+
+    @Test
+    fun `blank platform os or architecture is rejected`() {
+        for (invalid in listOf(platform("", "amd64"), platform("linux", "  "))) {
+            assertFailsWith<IllegalArgumentException> {
+                jibBuild(from = baseImage("scratch", platforms = listOf(invalid))).plan()
+            }
+        }
     }
 
     @Test
     fun `extra directories are empty by default even if jib exists`() {
         tmp.resolve("jib").createDirectories()
-
-        assertEquals(emptyList(), values().build().extraDirectories)
+        assertEquals(emptyList(), jibBuild().settings.extraDirectories.paths)
     }
 
     @Test
     fun `invalid permissions fail even when no extra directory exists`() {
-        val extra = object : ExtraDirectoriesSettings {
-            override val permissions = mapOf("/bin/start" to "798")
+        assertFailsWith<IllegalArgumentException> { jibBuild(extraPermissions = mapOf("/bin/start" to "798")).plan() }
+    }
+
+    @Test
+    fun `packaged application and container settings reach the Jib plan`() {
+        val plan = jibBuild(
+            application = applicationSettings(mode = ApplicationModeSetting.Packaged, jvmFlags = listOf("-Xmx64m")),
+            container = containerSettings(environment = mapOf("HOST" to "0.0.0.0"), format = ImageFormatSetting.OCI),
+        ).plan()
+
+        assertEquals("/app/classpath/*", plan.contentOf("/app/jib-classpath-file"))
+        assertContains(plan.entrypoint!!, "-Xmx64m")
+        assertEquals(mapOf("HOST" to "0.0.0.0"), plan.environment)
+        assertEquals(ImageFormat.OCI, plan.format)
+    }
+
+    @Test
+    fun `entrypoint validations enforce command consistency`() {
+        for (mode in listOf(EntrypointModeSetting.Generated, EntrypointModeSetting.Inherit)) {
+            assertFailsWith<IllegalArgumentException> {
+                jibBuild(container = containerSettings(entrypoint = entrypointSettings(mode, listOf("sh"))))
+            }
         }
-
-        assertFailsWith<IllegalArgumentException> { values(extraDirectories = extra).build() }
+        assertFailsWith<IllegalArgumentException> {
+            jibBuild(container = containerSettings(entrypoint = entrypointSettings(EntrypointModeSetting.Custom)))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            jibBuild(
+                application = applicationSettings(jvmFlags = listOf("-Xmx64m")),
+                container = containerSettings(entrypoint = entrypointSettings(EntrypointModeSetting.Custom, listOf("sh"))),
+            )
+        }
     }
-
-    @Test
-    fun `the module version tags the image unless the reference has a tag`() {
-        assertEquals("auth-demo:1.0.1", values().build(moduleVersion = "1.0.1").to.reference)
-        assertEquals("ghcr.io/me/app:1.0.1", values(to = targetImage(image = "ghcr.io/me/app")).build(moduleVersion = "1.0.1").to.reference)
-        assertEquals("ghcr.io/me/app:rc1", values(to = targetImage(image = "ghcr.io/me/app:rc1")).build(moduleVersion = "1.0.1").to.reference)
-    }
-
-    @Test
-    fun `application and container settings are passed through`() {
-        val build = values(
-            application = applicationSettings(mainClass = "app.Main", mode = ApplicationModeSetting.Packaged),
-            container = containerSettings(entrypoint = entrypointSettings(mode = EntrypointModeSetting.Custom, command = listOf("sh"))),
-        ).build()
-
-        assertEquals("app.Main", build.application.mainClass)
-        assertEquals(listOf("sh"), build.container.entrypoint.command)
-        assertEquals(EntrypointMode.Custom, build.container.entrypoint.mode)
-        assertEquals(ApplicationModeSetting.Packaged, build.application.mode)
-        assertNull(build.container.user)
-    }
-}
-
-private fun baseImage(image: String? = null) = object : BaseImageSettings {
-    override val image = image
-    override val javaVersion: Int? = null
-    override val auth: AuthSettings? = null
-    override val credHelper: CredHelperSettings? = null
-    override val platforms: List<PlatformSettings> = emptyList()
-}
-
-private fun targetImage(image: String? = null, auth: AuthSettings? = null) = object : TargetImageSettings {
-    override val image = image
-    override val tags: List<String> = emptyList()
-    override val auth = auth
-    override val credHelper: CredHelperSettings? = null
-}
-
-private fun applicationSettings(
-    layout: ApplicationLayoutSetting = ApplicationLayoutSetting.Jvm,
-    mode: ApplicationModeSetting = ApplicationModeSetting.Exploded,
-    root: String = "/app",
-    mainClass: String? = null,
-    jvmFlags: List<String> = emptyList(),
-    extraClasspath: List<String> = emptyList(),
-) = object : ApplicationSettings {
-    override val layout = layout
-    override val mode = mode
-    override val root = root
-    override val mainClass = mainClass
-    override val jvmFlags = jvmFlags
-    override val extraClasspath = extraClasspath
-}
-
-private fun containerSettings(
-    args: List<String>? = null,
-    entrypoint: EntrypointSettings? = null,
-    user: String? = null,
-    workingDirectory: String? = null,
-) = object : ContainerSettings {
-    override val args = args
-    override val entrypoint = entrypoint
-    override val environment: Map<String, String> = emptyMap()
-    override val ports: List<String> = emptyList()
-    override val volumes: List<String> = emptyList()
-    override val labels: Map<String, String> = emptyMap()
-    override val user = user
-    override val workingDirectory = workingDirectory
-    override val format: ImageFormatSetting = ImageFormatSetting.Docker
-    override val creationTime: String = "EPOCH"
-}
-
-private fun entrypointSettings(
-    mode: EntrypointModeSetting? = null,
-    command: List<String> = emptyList(),
-) = object : EntrypointSettings {
-    override val mode = mode
-    override val command = command
-}
-
-private fun outputPaths() = object : OutputPathsSettings {
-    override val digest: Path? = null
-    override val imageId: Path? = null
-    override val imageJson: Path? = null
-    override val tar: Path? = null
 }

@@ -111,7 +111,7 @@ class EntrypointTest : TempDirTest() {
     }
 
     @Test
-    fun `container args unset inherits base CMD, empty list clears, list replaces`() {
+    fun `the build plan preserves omitted, empty and explicit container arguments`() {
         val unsetPlan = jibBuild(container = containerSettings(args = null)).plan()
         assertNull(unsetPlan.cmd)
 

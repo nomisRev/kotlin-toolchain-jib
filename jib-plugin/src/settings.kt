@@ -148,7 +148,7 @@ enum class ApplicationModeSetting {
 
 @Configurable
 interface ContainerSettings {
-    /** Program arguments (the image `CMD`). Unset inherits base CMD, `[]` clears, a list replaces. */
+    /** Unset arguments inherit the base CMD only in `inherit` mode. An empty list clears it and a nonempty list replaces it. */
     val args: List<String>?
 
     /** The container entrypoint configuration. */

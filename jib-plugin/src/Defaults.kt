@@ -36,13 +36,6 @@ fun targetReference(image: String?, moduleName: String, moduleVersion: String?):
     return "$repository:$tag"
 }
 
-/** Where [targetReference] took the name and tag from, for the build summary; `null` when the reference is fully explicit. */
-fun targetOrigin(image: String?, moduleVersion: String?): String? {
-    if (image != null && hasTag(image)) return null
-    val tag = if (moduleVersion.isNullOrBlank()) "latest: no settings.publishing.version" else "tag from settings.publishing.version"
-    return if (image == null) "name from the module, $tag" else tag
-}
-
 /** Like Jib: a push needs an explicit target, because a default such as `docker.io/library/<module>` can never succeed. */
 fun requirePushTarget(image: String?, moduleName: String, setting: String): String = requireNotNull(image) {
     "Pushing to a registry needs '$setting', e.g. 'docker.io/<user>/${repositoryNameOf(moduleName)}' or " +
@@ -61,6 +54,6 @@ fun extraDirectoriesOrDefault(paths: List<ExtraDirectory>?, defaultDirectory: ja
     paths ?: listOfNotNull(defaultDirectory.takeIf { java.nio.file.Files.isDirectory(it) }?.let(::ExtraDirectory))
 
 /** The tag sits in the last path segment; a `:` before it is a registry port (`localhost:5000/app`). */
-internal fun hasTag(reference: String): Boolean = ':' in reference.substringAfterLast('/')
+private fun hasTag(reference: String): Boolean = ':' in reference.substringAfterLast('/')
 
 private val TAG = Regex("""[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}""")

@@ -142,12 +142,6 @@ data class JibBuild(
     val outputPaths: OutputPaths = OutputPaths(workDir),
     /** Jib's application layer cache. The plugins share one per module, so switching tasks reuses layers. */
     val applicationCacheDir: Path = workDir.resolve("cache"),
-    /** How [to] was derived (see [targetOrigin]), shown in the build summary. */
-    val toOrigin: String? = null,
-    val fromOrigin: String? = null,
-    val platformsOrigin: String? = null,
-    val jvmFlagsOrigin: String? = null,
-    val resolvedExplicitToImage: String? = null,
 )
 
 data class OutputPaths(

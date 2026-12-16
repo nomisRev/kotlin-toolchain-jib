@@ -1,6 +1,5 @@
 package io.ktor.toolchain.jib
 
-import com.google.cloud.tools.jib.api.ImageReference
 import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
 import org.jetbrains.amper.plugins.Classpath
@@ -91,7 +90,7 @@ fun publishImage(
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    requirePushTarget(build.resolvedExplicitToImage, moduleName, "to.image")
+    requirePushTarget(to.image, moduleName, "to.image")
     build.containerize(JibTarget.Registry)
 }
 
@@ -182,7 +181,7 @@ fun imageConfig(
         runEnvironment = runNames.associateWith { "" }, // names only
     )
     println("runDocker  ${runCommand.command.joinToString(" ")}")
-    if (build.resolvedExplicitToImage == null) println("Note: 'publishImage' needs 'to.image'; the other tasks use the reference above.")
+    if (to.image == null) println("Note: 'publishImage' needs 'to.image'; the other tasks use the reference above.")
 }
 
 internal data class RunEnvironment(
@@ -282,7 +281,6 @@ internal fun JibSettingsValues.toBuild(
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
     outputDir: Path,
-    overrides: JibOverrides? = parseJibOverrides(),
 ): JibBuild = toBuild(
     ModuleOutputs(runtimeClasspath.resolvedFiles, jar.artifact, classes.artifact, resources.sourceDirectories),
     readJibDirectory(directoryIndex),
@@ -291,7 +289,6 @@ internal fun JibSettingsValues.toBuild(
     moduleJdkVersion,
     moduleJavaRelease,
     outputDir,
-    overrides,
 )
 
 internal fun JibSettingsValues.toBuild(
@@ -302,49 +299,16 @@ internal fun JibSettingsValues.toBuild(
     moduleJdkVersion: Int,
     moduleJavaRelease: Int?,
     outputDir: Path,
-    overrides: JibOverrides? = parseJibOverrides(),
 ): JibBuild {
     val targetJavaVersion = moduleJavaRelease ?: moduleJdkVersion
-    val resolvedFromImage = overrides?.fromImage ?: from.image
-    val resolvedJavaVersion = overrides?.fromJavaVersion ?: from.javaVersion
-
-    val fromImage = if (resolvedFromImage == null) {
-        val imageJavaVersion = resolvedJavaVersion ?: moduleJdkVersion
+    val imageJavaVersion = from.javaVersion ?: moduleJdkVersion
+    if (from.image == null || from.javaVersion != null) {
         require(imageJavaVersion >= targetJavaVersion) {
             "You're trying to build an image with Java $imageJavaVersion while the module targets Java $targetJavaVersion. " +
                 "Set 'from.javaVersion' to at least $targetJavaVersion or lower 'settings.jvm.release'."
         }
-        defaultBaseImage(imageJavaVersion)
-    } else {
-        if (resolvedJavaVersion != null) {
-            require(resolvedJavaVersion >= targetJavaVersion) {
-                "You're trying to build an image with Java $resolvedJavaVersion while the module targets Java $targetJavaVersion. " +
-                    "Set 'from.javaVersion' to at least $targetJavaVersion or lower 'settings.jvm.release'."
-            }
-        }
-        resolvedFromImage
     }
-
-    val fromOrigin = when {
-        overrides?.fromImage != null -> "from JIB_OVERRIDES"
-        overrides?.fromJavaVersion != null && from.image == null -> "from JIB_OVERRIDES"
-        else -> null
-    }
-
-    val (rawPlatforms, platformsOrigin) = when {
-        overrides?.fromPlatforms != null -> overrides.fromPlatforms to "from JIB_OVERRIDES"
-        from.platforms.isNotEmpty() -> from.platforms.map { JibPlatform(it.os, it.architecture) } to null
-        else -> emptyList<JibPlatform>() to null
-    }
-    val resolvedPlatforms = rawPlatforms.distinct().ifEmpty { listOf(JibPlatform("linux", "amd64")) }
-
-    val (resolvedJvmFlags, jvmFlagsOrigin) = when {
-        overrides?.applicationJvmFlags != null -> overrides.applicationJvmFlags to "JIB_OVERRIDES"
-        application.jvmFlags.isNotEmpty() -> application.jvmFlags to "module.yaml"
-        else -> emptyList<String>() to null
-    }
-
-    val resolvedAllowInsecureRegistries = overrides?.allowInsecureRegistries ?: allowInsecureRegistries
+    val fromImage = from.image ?: defaultBaseImage(imageJavaVersion)
 
     val entrypointConfig = container.entrypoint
     val entrypointMode = entrypointConfig?.mode ?: EntrypointModeSetting.Generated
@@ -369,41 +333,12 @@ internal fun JibSettingsValues.toBuild(
     }
 
     if (entrypointMode != EntrypointModeSetting.Generated) {
-        require(resolvedJvmFlags.isEmpty()) {
+        require(application.jvmFlags.isEmpty()) {
             "JVM flags ('application.jvmFlags') cannot be configured with entrypoint mode '${entrypointMode.name.lowercase()}'; use mode 'generated' or include JVM flags in the custom command"
         }
     }
 
-    val resolvedExplicitToImage = overrides?.toImage ?: to.image
-    val resolvedTags = overrides?.toTags ?: to.tags
-
-    val toRef = targetReference(resolvedExplicitToImage, moduleName, moduleVersion)
-
-    if (overrides?.fromImage != null && (from.auth != null || from.credHelper != null)) {
-        requireSameRegistry("from", from.image ?: defaultBaseImage(moduleJdkVersion), fromImage)
-    }
-    if (overrides?.toImage != null && (to.auth != null || to.credHelper != null)) {
-        requireSameRegistry("to", to.image ?: repositoryNameOf(moduleName), toRef)
-    }
-
-    val toOrigin = buildString {
-        val imageOrigin = when {
-            overrides?.toImage != null -> {
-                if (hasTag(overrides.toImage)) "from JIB_OVERRIDES"
-                else {
-                    val tag = if (moduleVersion.isNullOrBlank()) "latest: no settings.publishing.version" else "tag from settings.publishing.version"
-                    "name from JIB_OVERRIDES, $tag"
-                }
-            }
-            else -> targetOrigin(to.image, moduleVersion)
-        }
-        if (imageOrigin != null) append(imageOrigin)
-        if (overrides?.toTags != null) {
-            if (isNotEmpty()) append(", ")
-            append("tags from JIB_OVERRIDES")
-        }
-    }.takeIf { it.isNotEmpty() }
-
+    val toRef = targetReference(to.image, moduleName, moduleVersion)
     val parsedFileRules = files.rules.mapIndexed { index, rule ->
         require(rule.pattern.isNotBlank()) { "files.rules[$index].pattern cannot be blank" }
         val permissions = rule.permissions?.let { octal ->
@@ -448,14 +383,15 @@ internal fun JibSettingsValues.toBuild(
         targetJavaVersion = targetJavaVersion,
         from = JibImage(fromImage, credentials(from.auth, from.credHelper)),
         to = JibImage(toRef, credentials(to.auth, to.credHelper)),
-        tags = resolvedTags,
-        platforms = resolvedPlatforms,
+        tags = to.tags,
+        platforms = from.platforms.map { JibPlatform(it.os, it.architecture) }.distinct()
+            .ifEmpty { listOf(JibPlatform("linux", "amd64")) },
         application = JibApplicationConfig(
             layout = application.layout,
             mode = application.mode,
             root = application.root,
             mainClass = application.mainClass,
-            jvmFlags = resolvedJvmFlags,
+            jvmFlags = application.jvmFlags,
             extraClasspath = application.extraClasspath,
         ),
         container = JibContainerConfig(
@@ -485,29 +421,15 @@ internal fun JibSettingsValues.toBuild(
             defaultExtraDirectory,
         ),
         files = filesConfig,
-        allowInsecureRegistries = resolvedAllowInsecureRegistries,
+        allowInsecureRegistries = allowInsecureRegistries,
         workDir = outputDir,
         applicationCacheDir = moduleCacheDir(outputDir, moduleName),
-        toOrigin = toOrigin,
-        fromOrigin = fromOrigin,
-        platformsOrigin = platformsOrigin,
-        jvmFlagsOrigin = jvmFlagsOrigin,
-        resolvedExplicitToImage = resolvedExplicitToImage,
         outputPaths = OutputPaths(
             digest = outputPaths?.digest ?: defaultOutputs.digest,
             imageId = outputPaths?.imageId ?: defaultOutputs.imageId,
             imageJson = outputPaths?.imageJson ?: defaultOutputs.imageJson,
         ),
     )
-}
-
-private fun requireSameRegistry(side: String, configured: String, resolved: String) {
-    val original = ImageReference.parse(configured).registry
-    val target = ImageReference.parse(resolved).registry
-    require(original.equals(target, ignoreCase = true)) {
-        "JIB_OVERRIDES cannot change '$side.image' from registry '$original' to '$target' with explicit credentials. " +
-            "Use the same registry or remove '$side.auth' or '$side.credHelper' to use Docker's registry-specific credentials."
-    }
 }
 
 private fun credentials(auth: AuthSettings?, credHelper: CredHelperSettings?) = RegistryCredentials(

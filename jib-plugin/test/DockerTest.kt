@@ -123,7 +123,6 @@ class DockerTest {
         assertEquals(ImageFormat.Docker, build.container.format)
         assertEquals(tmp.resolve("out/jib-image.digest"), build.outputPaths.digest)
         assertEquals(tmp.resolve("_auth-demo_jib-cache"), build.applicationCacheDir)
-        assertEquals("name from the module, latest: no settings.publishing.version", build.toOrigin)
     }
 
     @Test

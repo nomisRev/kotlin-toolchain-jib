@@ -10,13 +10,13 @@ import java.nio.file.Path
 
 /** The plan: image, base, platform, entrypoint. [target] `null` describes the configuration without a destination. */
 fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = buildString {
-    row("Image", (listOf(to.reference) + tags.map { "+$it" }).joinToString(" ") + toOrigin?.let { "  ($it)" }.orEmpty())
-    row("Base", from.reference + fromOrigin?.let { "  ($it)" }.orEmpty())
+    row("Image", (listOf(to.reference) + tags.map { "+$it" }).joinToString(" "))
+    row("Base", from.reference)
     row("Java", "$targetJavaVersion (module target)")
     if (platforms.size > 1) {
-        row("Platforms", platforms.joinToString { "$it" } + " (multi-platform registry output)" + platformsOrigin?.let { "  ($it)" }.orEmpty())
+        row("Platforms", platforms.joinToString { "$it" } + " (multi-platform registry output)")
     } else {
-        row("Platform", (platforms.singleOrNull()?.toString() ?: "linux/amd64") + platformsOrigin?.let { "  ($it)" }.orEmpty())
+        row("Platform", platforms.singleOrNull()?.toString() ?: "linux/amd64")
     }
     row("Entrypoint", entrypoint?.joinToString(" ") ?: "none")
     container.args?.let { row("Args", it.joinToString(" ")) }
@@ -39,9 +39,6 @@ fun JibBuild.describe(entrypoint: List<String>?, target: JibTarget?): String = b
         row("Extra dirs", extraDirectories.joinToString { "${it.from} -> ${it.into}" }.ifEmpty { "none" })
         row("User", container.user ?: "base image default")
         row("Mode", if (application.mode == ApplicationModeSetting.Packaged) "packaged (JAR)" else "exploded (classes and resources)")
-        if (application.jvmFlags.isNotEmpty()) {
-            row("JVM flags", "configured in ${jvmFlagsOrigin ?: "module.yaml"}")
-        }
     }
 }.trimEnd()
 

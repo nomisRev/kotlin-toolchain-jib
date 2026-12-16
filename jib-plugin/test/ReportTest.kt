@@ -14,14 +14,13 @@ class ReportTest : TempDirTest() {
     ).copy(
         to = JibImage("docker.io/me/app:1.0.1", RegistryCredentials(username = "me", passwordFromHost = "DOCKERHUB_TOKEN")),
         tags = listOf("latest"),
-        toOrigin = "tag from settings.publishing.version",
     )
 
     @Test
     fun `the configuration shows names and sources, never values`() {
         val config = build().describeConfig()
 
-        assertContains(config, "docker.io/me/app:1.0.1 +latest  (tag from settings.publishing.version)")
+        assertContains(config, "docker.io/me/app:1.0.1 +latest")
         assertContains(config, "java -cp @/app/jib-classpath-file app.MainKt")
         assertContains(config, "JWT_SECRET  (names only)")
         assertContains(config, "username 'me', token from host variable \$DOCKERHUB_TOKEN")
@@ -65,10 +64,9 @@ class ReportTest : TempDirTest() {
     fun `multi-platform configuration reports Platforms with multi-platform registry output hint`() {
         val multiBuild = build().copy(
             platforms = listOf(JibPlatform("linux", "amd64"), JibPlatform("linux", "arm64")),
-            platformsOrigin = "from JIB_OVERRIDES",
         )
         val config = multiBuild.describeConfig()
-        assertContains(config, "Platforms  linux/amd64, linux/arm64 (multi-platform registry output)  (from JIB_OVERRIDES)")
+        assertContains(config, "Platforms  linux/amd64, linux/arm64 (multi-platform registry output)")
     }
 
     @Test

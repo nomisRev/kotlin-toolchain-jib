@@ -32,9 +32,9 @@ Try it with the sample application. Replace `to.image` in `app/module.yaml` befo
 
 `imageConfig` previews the image plan and checks the environment names used by `runDocker`. It can display a private image without reading registry tokens or running credential helpers. Jib checks the destination reference and additional tags when you build. Only `publishImage` resolves push credentials.
 
-Every build prints what it builds (image and where its name and tag came from, base image, platform, entrypoint) and, afterwards, the digest, where the image went and what to do next: a pasteable `docker load` command for a tarball, `./kotlin do runDocker` after `loadImage`, and `<image>@<digest>` after a push. Environment variables and credentials appear by name only. `runDocker` names the container after the module (`docker ps` shows `app`).
+Every build prints what it builds (image, base image, platform, entrypoint) and, afterwards, the digest, where the image went and what to do next: a pasteable `docker load` command for a tarball, `./kotlin do runDocker` after `loadImage`, and `<image>@<digest>` after a push. Environment variables and credentials appear by name only. `runDocker` names the container after the module (`docker ps` shows `app`).
 
-The Toolchain tracks the conventional `jib/` directory in an incremental `indexJibDirectory` task. This keeps it separate from explicitly configured inputs, including `from: jib`. The index records paths and file hashes even when an explicit mapping replaces the default. Image commands still run on every invocation to pick up `JIB_OVERRIDES`, mutable base images and external actions such as publishing.
+The Toolchain tracks the conventional `jib/` directory in an incremental `indexJibDirectory` task. This keeps it separate from explicitly configured inputs, including `from: jib`. The index records paths and file hashes even when an explicit mapping replaces the default. Image commands still run on every invocation to account for mutable base images and external actions such as publishing.
 
 All image tasks of a module share one Jib layer cache, `build/tasks/_<module>_jib-cache`, so switching between `buildImage`, `loadImage` and `publishImage` only rebuilds changed layers.
 
@@ -84,9 +84,9 @@ Target image reference resolution:
 
 This follows the Jib Gradle plugin, with one difference: Jib tags an untagged `to.image` `latest`, and Gradle builds interpolate `project.version` into it themselves. `module.yaml` can't interpolate, so the version is applied for you.
 
-## Registry credentials
+CI migration: The plugin ignores `JIB_OVERRIDES`. If your pipeline used it, update the relevant settings in `module.yaml` before invoking the Toolchain. Check `to.image` and `to.tags` before publishing. A stale variable no longer changes the configured destination.
 
-When `from` or `to` sets `auth` or `credHelper`, a `JIB_OVERRIDES` image change on that side must keep the same registry host and port. Repository and tag changes are allowed. An omitted image defaults to Docker Hub. To switch registries in CI, omit explicit credentials on that side and configure Docker credentials for each registry.
+## Registry credentials
 
 Jib tries these in order, for pulling `from` and pushing `to`:
 

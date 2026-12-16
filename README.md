@@ -11,7 +11,8 @@ The Jib plugin provides first-class container image creation for Kotlin Toolchai
 Start at `jib-plugin/plugin.yaml` and `jib-plugin/src/JibBuild.kt`. Run the plugin tests with `./kotlin test -m jib-plugin`.
 Run `sh integration-tests/output-paths.sh` to check custom outputs in a temporary project using the real wrapper and a `scratch` base.
 Run `sh integration-tests/extra-directories.sh` to check automatic discovery, explicit mappings and disabling extra files.
-Run `sh integration-tests/image-config.sh` to check offline inspection and run environment conflicts.
+Run `sh integration-tests/image-config.sh` to check offline inspection.
+Run `sh integration-tests/load-image.sh` to check the Docker client handoff without a daemon.
 Run `sh integration-tests/jvm-flags.sh` to verify JVM flags appear in the image, the build log, and the inspection output.
 
 To use the plugin, copy `jib-plugin` and the `jib-core` entry of `libs.versions.toml` into a project, list the directory under both `modules` and `plugins` in `project.yaml`, and enable it in the application's `module.yaml` (see [Configuration schema](#configuration-schema)). Tasks receive the module's typed artifacts rather than guessing build output paths.
@@ -25,14 +26,17 @@ Try it with the sample application. Replace `to.image` in `app/module.yaml` befo
 ./kotlin do buildImage
 # Load the image into the local Docker daemon
 ./kotlin do loadImage
-./kotlin do runDocker
+# Start the sample and publish its HTTP port
+docker run --rm -p 8080:8080 ghcr.io/my-org/my-app:1.0.0
 # Publish when ready (external registry write)
 ./kotlin do publishImage
 ```
 
-`imageConfig` previews the image plan and checks the environment names used by `runDocker`. It can display a private image without reading registry tokens or running credential helpers. Jib checks the destination reference and additional tags when you build. Only `publishImage` resolves push credentials.
+`imageConfig` previews the image plan. It can display a private image without reading registry tokens or running credential helpers. Jib checks the destination reference and additional tags when you build. Only `publishImage` resolves push credentials.
 
-Every build prints what it builds (image, base image, platform, entrypoint) and, afterwards, the digest, where the image went and what to do next: a pasteable `docker load` command for a tarball, `./kotlin do runDocker` after `loadImage`, and `<image>@<digest>` after a push. Environment variables and credentials appear by name only. `runDocker` names the container after the module (`docker ps` shows `app`).
+Each build prints the image, base image, platform and entrypoint. Afterward it prints the digest and a suggested next step. For a tarball this is a `docker load` command. After `loadImage` it suggests a `run --rm` command using the configured Docker client. After a push it prints `<image>@<digest>`.
+
+If you used `runDocker`, remove the `run` block from `module.yaml` and use `loadImage` followed by your container CLI. Supply port mappings and runtime variables there, for example `docker run --rm -p 8080:8080 -e JWT_SECRET <image>` to forward an exported variable. Keep secrets out of `container.environment` because those values are stored in the image.
 
 The Toolchain tracks the conventional `jib/` directory in an incremental `indexJibDirectory` task. This keeps it separate from explicitly configured inputs, including `from: jib`. The index records paths and file hashes even when an explicit mapping replaces the default. Image commands still run on every invocation to account for mutable base images and external actions such as publishing.
 
@@ -42,7 +46,7 @@ The explicit task form is `./kotlin task :app:buildImage@jib-plugin`. `buildImag
 
 ## Configuration schema
 
-The `jib-plugin` settings configure image creation: `from`, `to`, `application`, `container`, `extraDirectories`, `files`, `dockerClient`, `outputPaths`, `allowInsecureRegistries`, and `run`.
+The `jib-plugin` settings configure image creation: `from`, `to`, `application`, `container`, `extraDirectories`, `files`, `dockerClient`, `outputPaths`, and `allowInsecureRegistries`.
 
 - `from.javaVersion`: picks the default base image `eclipse-temurin:<javaVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `javaVersion` passes the check and fails at runtime.
 - `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
@@ -52,10 +56,10 @@ The `jib-plugin` settings configure image creation: `from`, `to`, `application`,
   Jib copies the contents of linked files under the link name, even when the target is outside the source directory. Exclude links to files you don't want in the image. Linked directories appear as empty directories.
 - `files.rules[].pattern` matches the entire container path, preserving case and Unicode spelling on every host. Use `/` as the separator. Within one component, `*` matches zero or more characters, `?` matches one, and `[a-z]` or `[!0-9]` matches one character in or outside a range. Use `{bin,lib}` for alternatives without nesting. Only `**` spans separators, so `/app/**` matches descendants and excludes `/app` itself. The `includes` and `excludes` under `extraDirectories.paths` use the host filesystem's glob syntax.
 - For `files.rules[].ownership`, use numeric IDs such as `"1001:1002"` to set the UID and GID. An omitted group defaults to GID 0. Jib stores names in tar headers without looking them up in the base image. For example, `"demo:staff"` writes numeric IDs `0:0` and `"1001:staff"` writes `1001:0`. Changing `container.user` only changes the process identity.
-- `outputPaths` configures `buildImage` only. Set `tar`, `digest`, `imageId`, or `imageJson` relative to the module directory. Unset paths default to the task output directory. `loadImage`, `publishImage`, and `runDocker` each write metadata in their own task output directory.
+- `outputPaths` configures `buildImage` only. Set `tar`, `digest`, `imageId`, or `imageJson` relative to the module directory. Unset paths default to the task output directory. `loadImage` and `publishImage` each write metadata in their own task output directory.
 - `container`: runtime container configuration including arguments (`args`), entrypoint (`mode: generated | inherit | custom`), environment, exposed ports, volumes, labels, user, working directory, and format (`docker` or `oci`).
-- `container.ports` exposes image ports from 1 through 65535. Use a single port or an inclusive ascending range, optionally followed by `/tcp` (default) or `/udp`. For example, `["8080", "5300-5302/udp"]` exposes one TCP port and three UDP ports. Use `run.ports` for host mappings.
-- `run`: only for the container `runDocker` starts. `ports` (`docker run -p` strings, default `8080:8080`, `[]` for none), `environment`, and `environmentFromHost` (container variable name to host variable name, for secrets). `run.environment` and `run.environmentFromHost` names may not start with `DOCKER_`: their values reach the container through the `docker` CLI's environment.
+- `container.ports` exposes image ports from 1 through 65535. Use a single port or an inclusive ascending range, optionally followed by `/tcp` (default) or `/udp`. For example, `["8080", "5300-5302/udp"]` exposes one TCP port and three UDP ports. Use `docker run -p` to map host ports.
+- `dockerClient.executable` and `dockerClient.environment` configure the client Jib uses for `loadImage`.
 
 ```yaml
 plugins:
@@ -67,8 +71,6 @@ plugins:
       jvmFlags: [-XX:MaxRAMPercentage=75]
     container:
       environment: { HOST: 0.0.0.0 }
-    run:
-      environmentFromHost: { JWT_SECRET: JWT_SECRET }
 ```
 
 ## Image name and tag

@@ -35,7 +35,6 @@ fun buildImage(
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    build.requireSinglePlatform("buildImage")
     build.containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
 
@@ -63,8 +62,7 @@ fun loadImage(
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    build.requireSinglePlatform("loadImage")
-    build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "./kotlin do runDocker")
+    build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment))
 }
 
 /** `publishImage`: builds the image and pushes it to `to.image`, which is required. */
@@ -94,59 +92,7 @@ fun publishImage(
     build.containerize(JibTarget.Registry)
 }
 
-/** `runDocker`: builds the image into the local Docker daemon and runs it with `docker run`. */
-@TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
-fun runDocker(
-    @Input runtimeClasspath: Classpath,
-    @Input jar: CompilationArtifact,
-    @Input classes: CompilationArtifact,
-    @Input resources: ModuleSources,
-    @Input directoryIndex: Path,
-    from: BaseImageSettings,
-    to: TargetImageSettings,
-    application: ApplicationSettings,
-    container: ContainerSettings,
-    @Input extraDirectories: ExtraDirectoriesSettings,
-    files: FilesSettings,
-    dockerClient: DockerClientSettings,
-    allowInsecureRegistries: Boolean,
-    run: RunSettings,
-    moduleName: String,
-    moduleVersion: String?,
-    moduleJdkVersion: Int,
-    moduleJavaRelease: Int?,
-    @Output outputDir: Path,
-) {
-    val environment = resolveRunEnvironment(run.environment, run.environmentFromHost, dockerClient.environment)
-
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    build.requireSinglePlatform("runDocker")
-    build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment), nextStep = "starting it with docker run (below)")
-
-    if (environment.missing.isNotEmpty()) {
-        println("Warning: not set on this machine, so not passed to the container: ${environment.missing.entries.joinToString { (container, host) -> "$host (for $container)" }}")
-    }
-
-    val containerName = repositoryNameOf(moduleName)
-    val dockerRun = dockerRunCommand(
-        executable = dockerClient.executable ?: "docker",
-        name = containerName,
-        image = build.to.reference,
-        portMappings = runPorts(run.ports),
-        runEnvironment = environment.values,
-    )
-    println(dockerRun.command.joinToString(" ")) // safe: names only
-    val process = ProcessBuilder(dockerRun.command).inheritIO()
-    process.environment().putAll(dockerClient.environment)
-    process.environment().putAll(dockerRun.environment)
-    val exitCode = process.start().waitFor()
-    check(exitCode == 0) {
-        "'docker run' exited with code $exitCode. If the name '$containerName' is in use, stop that container first: docker rm -f $containerName"
-    }
-}
-
-/** `imageConfig`: prints the resolved image configuration and the `runDocker` command. Needs neither Docker nor network access. */
+/** `imageConfig`: prints the resolved image configuration. Needs neither Docker nor network access. */
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun imageConfig(
     @Input runtimeClasspath: Classpath,
@@ -160,9 +106,7 @@ fun imageConfig(
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
     files: FilesSettings,
-    dockerClient: DockerClientSettings,
     allowInsecureRegistries: Boolean,
-    run: RunSettings,
     moduleName: String,
     moduleVersion: String?,
     moduleJdkVersion: Int,
@@ -171,91 +115,8 @@ fun imageConfig(
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
-    val runNames = validateRunEnvironment(run.environment, run.environmentFromHost, dockerClient.environment)
     println(build.describeConfig())
-    val runCommand = dockerRunCommand(
-        executable = dockerClient.executable ?: "docker",
-        name = repositoryNameOf(moduleName),
-        image = build.to.reference,
-        portMappings = runPorts(run.ports),
-        runEnvironment = runNames.associateWith { "" }, // names only
-    )
-    println("runDocker  ${runCommand.command.joinToString(" ")}")
     if (to.image == null) println("Note: 'publishImage' needs 'to.image'; the other tasks use the reference above.")
-}
-
-internal data class RunEnvironment(
-    /** Container name to value, ready for [dockerRunCommand]. */
-    val values: Map<String, String>,
-    /** Host entries whose host variable isn't set: container name to host name. Reported as a warning. */
-    val missing: Map<String, String>,
-)
-
-/** `run.ports`: unset publishes `8080:8080`; `[]` publishes nothing. */
-internal fun runPorts(ports: List<String>?): List<String> = ports ?: listOf("8080:8080")
-
-private fun validateRunEnvironment(
-    environment: Map<String, String>,
-    environmentFromHost: Map<String, String>,
-    dockerClientEnvironment: Map<String, String>,
-): Set<String> {
-    val inBoth = environment.keys intersect environmentFromHost.keys
-    require(inBoth.isEmpty()) {
-        "${inBoth.joinToString()} set in both 'run.environment' and 'run.environmentFromHost'; a container variable can come from only one of them"
-    }
-    val names = environment.keys + environmentFromHost.keys
-    val clashing = names.filter { it.startsWith("DOCKER_") || it in dockerClientEnvironment }
-    require(clashing.isEmpty()) {
-        "${clashing.joinToString()} in 'run' would also configure the docker CLI that runs the container. " +
-            "Rename the variable for the container, or set it with 'container.environment'."
-    }
-    return names
-}
-
-/**
- * Resolves `run.environment` and `.environmentFromHost` for `runDocker`. Fails if a name is in both; `container.environment` is baked in already.
- * The values travel in the `docker` process environment, so a name the `docker` CLI reads itself (`DOCKER_HOST`, …) is rejected.
- */
-internal fun resolveRunEnvironment(
-    environment: Map<String, String>,
-    environmentFromHost: Map<String, String>,
-    dockerClientEnvironment: Map<String, String> = emptyMap(),
-    getenv: (String) -> String? = System::getenv,
-): RunEnvironment {
-    validateRunEnvironment(environment, environmentFromHost, dockerClientEnvironment)
-    val hostValues = environmentFromHost.mapValues { (_, hostName) -> getenv(hostName) }
-    return RunEnvironment(
-        values = environment + hostValues.filterValues { it != null }.mapValues { it.value!! },
-        missing = environmentFromHost.filterKeys { hostValues[it] == null },
-    )
-}
-
-/** A `docker run` invocation whose arguments contain no environment values. */
-internal data class DockerRun(
-    val command: List<String>,
-    /** Values handed to the `docker` process environment, referenced by name in [command]. */
-    val environment: Map<String, String>,
-)
-
-/**
- * `docker run -e NAME` without `=value` reads the value from the `docker` CLI's own environment,
- * so values never show up in logs or `ps`. Variables baked into the image aren't repeated.
- */
-internal fun dockerRunCommand(
-    executable: String = "docker",
-    name: String? = null,
-    image: String,
-    portMappings: List<String>,
-    runEnvironment: Map<String, String>,
-): DockerRun {
-    val command = buildList {
-        addAll(listOf(executable, "run", "--rm"))
-        name?.let { addAll(listOf("--name", it)) }
-        portMappings.forEach { addAll(listOf("-p", it)) }
-        runEnvironment.keys.forEach { addAll(listOf("-e", it)) }
-        add(image)
-    }
-    return DockerRun(command, runEnvironment)
 }
 
 /** The settings a build needs; task actions receive them separately so `Path`s can be declared as inputs or outputs. */

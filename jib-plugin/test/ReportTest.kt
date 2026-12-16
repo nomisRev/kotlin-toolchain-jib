@@ -99,6 +99,6 @@ class ReportTest : TempDirTest() {
 
         val result = build.describeResult(container, JibTarget.DockerDaemon(executable = "podman"))
         assertContains(result, "Next       podman run --rm test/image:1.0.1")
-        assertContains(build.describeResult(container, JibTarget.DockerDaemon(), nextStep = "./kotlin do runDocker"), "Next       ./kotlin do runDocker")
+        assertContains(build.describeResult(container, JibTarget.DockerDaemon()), "Next       docker run --rm test/image:1.0.1")
     }
 }

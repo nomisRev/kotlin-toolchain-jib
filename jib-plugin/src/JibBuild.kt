@@ -172,7 +172,7 @@ fun mainClassOf(jar: Path): String? = JarFile(jar.toFile()).use { file ->
 /**
  * Validates that at most one platform is configured for operations that do not support multi-platform outputs.
  */
-fun JibBuild.requireSinglePlatform(operationName: String) {
+private fun JibBuild.requireSinglePlatform(operationName: String) {
     require(platforms.size <= 1) {
         val platformsStr = platforms.joinToString { "$it" }
         "Building multiple platforms ($platformsStr) is not supported by '$operationName'. " +
@@ -182,12 +182,11 @@ fun JibBuild.requireSinglePlatform(operationName: String) {
 
 /**
  * Builds the image into [target], printing what is built before and where it went after.
- * [nextStep] replaces the default hint after a Docker daemon build (e.g. `./kotlin do runDocker`).
  */
-fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibContainer {
+fun JibBuild.containerize(target: JibTarget): JibContainer {
     when (target) {
         is JibTarget.Tar -> requireSinglePlatform("buildImage")
-        is JibTarget.DockerDaemon -> requireSinglePlatform(if (nextStep?.contains("runDocker") == true) "runDocker" else "loadImage")
+        is JibTarget.DockerDaemon -> requireSinglePlatform("loadImage")
         JibTarget.Registry -> Unit
     }
     val containerizer = when (target) {
@@ -211,7 +210,7 @@ fun JibBuild.containerize(target: JibTarget, nextStep: String? = null): JibConta
     println(describe(builder.toContainerBuildPlan().entrypoint, target))
     val container = builder.containerize(containerizer)
     writeOutputs(container)
-    println(describeResult(container, target, nextStep))
+    println(describeResult(container, target))
     return container
 }
 

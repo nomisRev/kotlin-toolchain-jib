@@ -9,88 +9,8 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
-/** `runDocker` and the `jib` settings mapping onto the shared Jib engine (0004, 0011, 0012, 0023). */
 class DockerTest {
-
-    // 0004: dockerRunCommand
-
-    @Test
-    fun `docker run gets variable names only, values travel in the process environment`() {
-        val run = dockerRunCommand(
-            image = "app:1.0",
-            portMappings = listOf("8080:8080"),
-            runEnvironment = mapOf("JWT_SECRET" to "s3cr3t-value", "MODE" to "demo"),
-        )
-
-        assertEquals(listOf("docker", "run", "--rm", "-p", "8080:8080", "-e", "JWT_SECRET", "-e", "MODE", "app:1.0"), run.command)
-        assertTrue(run.command.none { "s3cr3t-value" in it || "demo" in it })
-        assertEquals(mapOf("JWT_SECRET" to "s3cr3t-value", "MODE" to "demo"), run.environment)
-    }
-
-    @Test
-    fun `the runDocker container is named after the module`() {
-        val run = dockerRunCommand(name = "auth-demo", image = "app:1.0", portMappings = emptyList(), runEnvironment = emptyMap())
-
-        assertEquals(listOf("docker", "run", "--rm", "--name", "auth-demo", "app:1.0"), run.command)
-    }
-
-    @Test
-    fun `docker run uses the configured client and no ports when none are mapped`() {
-        val run = dockerRunCommand(executable = "podman", image = "app:1.0", portMappings = emptyList(), runEnvironment = emptyMap())
-
-        assertEquals(listOf("podman", "run", "--rm", "app:1.0"), run.command)
-    }
-
-    // 0004: resolveRunEnvironment
-
-    @Test
-    fun `an unset host variable is reported as missing, not passed`() {
-        val resolved = resolveRunEnvironment(environment = emptyMap(), environmentFromHost = mapOf("JWT_SECRET" to "JWT_SECRET")) { null }
-
-        assertEquals(emptyMap(), resolved.values)
-        assertEquals(mapOf("JWT_SECRET" to "JWT_SECRET"), resolved.missing)
-    }
-
-    @Test
-    fun `a host variable can be renamed for the container`() {
-        val resolved = resolveRunEnvironment(environment = mapOf("MODE" to "demo"), environmentFromHost = mapOf("DB_PASSWORD" to "AVANS_DB_PASSWORD")) { name ->
-            if (name == "AVANS_DB_PASSWORD") "pw" else null
-        }
-
-        assertEquals(mapOf("MODE" to "demo", "DB_PASSWORD" to "pw"), resolved.values)
-        assertEquals(emptyMap(), resolved.missing)
-    }
-
-    @Test
-    fun `a run variable the docker CLI would read is rejected`() {
-        val error = assertFailsWith<IllegalArgumentException> {
-            resolveRunEnvironment(environment = mapOf("DOCKER_HOST" to "tcp://dind:2375"), environmentFromHost = emptyMap()) { null }
-        }
-        assertContains(error.message!!, "DOCKER_HOST")
-        assertFailsWith<IllegalArgumentException> {
-            resolveRunEnvironment(emptyMap(), mapOf("PROXY" to "PROXY"), dockerClientEnvironment = mapOf("PROXY" to "x")) { null }
-        }
-    }
-
-    @Test
-    fun `unset run ports publish 8080, an empty list publishes nothing`() {
-        assertEquals(listOf("8080:8080"), runPorts(null))
-        assertEquals(emptyList(), runPorts(emptyList()))
-        assertEquals(listOf("8081:8080"), runPorts(listOf("8081:8080")))
-    }
-
-    @Test
-    fun `the same name in environment and environmentFromHost is rejected`() {
-        val error = assertFailsWith<IllegalArgumentException> {
-            resolveRunEnvironment(environment = mapOf("X" to "1"), environmentFromHost = mapOf("X" to "X")) { "2" }
-        }
-        assertContains(error.message!!, "'run.environment' and 'run.environmentFromHost'")
-    }
-
-    // The settings mapping
-
     private val tmp: Path = createTempDirectory("jib-docker-test")
 
     @AfterTest

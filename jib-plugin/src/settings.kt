@@ -27,7 +27,7 @@ interface JibSettings {
     /** Image file metadata, permissions, ownership and modification times (`files`). */
     val files: FilesSettings
 
-    /** The Docker client used by `loadImage` and `runDocker` (`dockerClient`). */
+    /** The Docker client used by `loadImage` (`dockerClient`). */
     val dockerClient: DockerClientSettings
 
     /** Tarball and metadata paths for `buildImage`. Defaults to its task output directory. */
@@ -36,9 +36,6 @@ interface JibSettings {
     /** Allow pushing to and pulling from registries over plain HTTP (`allowInsecureRegistries`). */
     val allowInsecureRegistries: Boolean
         get() = false
-
-    /** The container `runDocker` starts. Nothing here is stored in the image. */
-    val run: RunSettings
 }
 
 @Configurable
@@ -282,23 +279,6 @@ interface OutputPathsSettings {
 
     /** Output of `buildImage`. */
     val tar: Path?
-}
-
-@Configurable
-interface RunSettings {
-    /** `docker run -p` mappings such as `8081:8080` or `5000:5000/udp`. Unset: `8080:8080`. `[]`: none. */
-    val ports: List<String>?
-
-    /** Set on the `runDocker` container only, never stored in the image. Committed with `module.yaml`, so no secrets. */
-    val environment: Map<String, String>
-        get() = emptyMap()
-
-    /**
-     * Container variable name to host variable name, forwarded by `runDocker`, e.g. `DB_PASSWORD: AVANS_DB_PASSWORD`.
-     * Use the same name on both sides to forward as is (`JWT_SECRET: JWT_SECRET`). The way to pass secrets.
-     */
-    val environmentFromHost: Map<String, String>
-        get() = emptyMap()
 }
 
 enum class ImageFormatSetting {

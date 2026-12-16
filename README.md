@@ -46,6 +46,7 @@ The `jib-plugin` settings configure image creation: `from`, `to`, `application`,
 
 - `from.javaVersion`: picks the default base image `eclipse-temurin:<javaVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `javaVersion` passes the check and fails at runtime.
 - `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
+  On Java 9+, the launcher reads the raw classpath from `jib-classpath-file`. Avoid spaces, quotes, backslashes and `#` in image classpath entries because Java interprets them as argument file syntax.
   Build logs, `imageConfig`, and the image entrypoint all include `application.jvmFlags`. Keep secrets out of JVM flags.
 - `extraDirectories.paths` defaults to copying the contents of the module's `jib/` directory to the image root when it exists. An explicit list replaces that default. Use `[{ from: jib, into: /srv }]` to change its destination or `[]` to disable copying.
   A selected file symlink copies its target under the link name. The final target must be inside the same source directory, even through a chain of links. Exclude external links or copy the intended files into the source directory. Directory symlinks produce empty directories with a warning.

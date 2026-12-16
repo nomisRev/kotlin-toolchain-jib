@@ -434,25 +434,6 @@ private fun JibBuild.javaClasspath(appRoot: AbsoluteUnixPath, dependencies: Map<
     dependencies.values.forEach { add(it.toString()) }
 }
 
-/** Encode one Java @file argument. Keep ordinary classpaths readable and unchanged. */
-private fun javaArgFileArgument(value: String): String {
-    if (value.none { it.isWhitespace() || it in "#'\"\\" }) return value
-    return buildString {
-        append('"')
-        for (char in value) {
-            when (char) {
-                '"', '\\' -> append('\\').append(char)
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                '\t' -> append("\\t")
-                '\u000C' -> append("\\f")
-                else -> append(char)
-            }
-        }
-        append('"')
-    }
-}
-
 /**
  * `<appRoot>/jib-classpath-file` and `<appRoot>/jib-main-class-file`, as the Jib Gradle and Maven plugins write them, so a
  * custom entrypoint can run `java -cp @/app/jib-classpath-file @/app/jib-main-class-file`.
@@ -465,7 +446,7 @@ private fun JibBuild.jvmArgFilesLayer(
 ): FileEntriesLayer {
     val dir = Files.createDirectories(workDir.resolve("jvm-arg-files"))
     val builder = FileEntriesLayer.builder().setName("jvm arg files")
-    val classpathFile = dir.resolve(CLASSPATH_FILE).apply { writeText(javaArgFileArgument(classpath.joinToString(":"))) }
+    val classpathFile = dir.resolve(CLASSPATH_FILE).apply { writeText(classpath.joinToString(":")) }
     builder.addEntry(classpathFile, appRoot.resolve(CLASSPATH_FILE), modificationTime)
     val mainClassFile = dir.resolve(MAIN_CLASS_FILE)
     if (mainClass != null) {

@@ -1,6 +1,5 @@
 package io.ktor.toolchain.jib
 
-import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -145,39 +144,10 @@ class EntrypointTest : TempDirTest() {
     // 0016
 
     @Test
-    fun `Java launcher reads paths with spaces as one classpath argument`() {
-        checkLauncherClasspath("/extra files", "/my app", "my dependency.jar")
-    }
+    fun `jib-classpath-file contains the raw classpath like Jib Gradle`() {
+        val plan = jibBuild(application = JibApplicationConfig(extraClasspath = listOf("/extra files"))).plan()
 
-    @Test
-    fun `Java launcher preserves quotes, comment markers and backslashes in the classpath`() {
-        checkLauncherClasspath("/extra/it's#1/\"quoted\"/a\\b")
-    }
-
-    @Test
-    fun `Java launcher preserves control characters inside classpath entries`() {
-        checkLauncherClasspath("/extra/a\tb\nc\rd\u000Ce")
-    }
-
-    private fun checkLauncherClasspath(extra: String, root: String = "/app", dependency: String = "dep.jar") {
-        val probe = tmp.resolve("PrintClasspath.java").write("""
-            class PrintClasspath {
-                public static void main(String[] args) {
-                    System.out.print(System.getProperty("java.class.path"));
-                }
-            }
-        """.trimIndent())
-        val java = Path.of(System.getProperty("java.home"), "bin", "java")
-        val plan = jibBuild(
-            application = JibApplicationConfig(root = root, extraClasspath = listOf(extra)),
-            dependencies = listOf(jar("lib/$dependency")),
-        ).plan()
-        val file = plan.entry("$root/jib-classpath-file").sourceFile
-        val process = ProcessBuilder(java.toString(), "-cp", "@$file", probe.toString())
-            .redirectError(ProcessBuilder.Redirect.INHERIT).start()
-        val output = process.inputStream.bufferedReader().readText()
-        assertEquals(0, process.waitFor(), output)
-        assertEquals("$extra:$root/classes:$root/libs/$dependency", output)
+        assertEquals("/extra files:/app/classes", plan.contentOf("/app/jib-classpath-file"))
     }
 
     @Test

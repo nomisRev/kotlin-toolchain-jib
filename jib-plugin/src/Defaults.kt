@@ -49,10 +49,6 @@ fun requirePushTarget(image: String?, moduleName: String, setting: String): Stri
 fun moduleCacheDir(taskOutputDir: java.nio.file.Path, moduleName: String): java.nio.file.Path =
     taskOutputDir.parent.resolve("_${moduleName}_jib-cache")
 
-/** Unset: the module's `jib` folder, if it exists. `[]`: no extra directories. */
-fun extraDirectoriesOrDefault(paths: List<ExtraDirectory>?, defaultDirectory: java.nio.file.Path): List<ExtraDirectory> =
-    paths ?: listOfNotNull(defaultDirectory.takeIf { java.nio.file.Files.isDirectory(it) }?.let(::ExtraDirectory))
-
 /** The tag sits in the last path segment; a `:` before it is a registry port (`localhost:5000/app`). */
 private fun hasTag(reference: String): Boolean = ':' in reference.substringAfterLast('/')
 

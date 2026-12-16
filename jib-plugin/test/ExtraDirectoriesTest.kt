@@ -121,20 +121,6 @@ class ExtraDirectoriesTest : TempDirTest() {
     }
 
     @Test
-    fun `index tracks the link without hashing an external file`() {
-        val dir = tmp.resolve("jib").createDirectories()
-        val outside = tmp.resolve("data.txt").write("one")
-        val link = Files.createSymbolicLink(dir.resolve("link"), outside)
-        val before = Files.readString(directoryIndex())
-        outside.write("two")
-        assertEquals(before, Files.readString(directoryIndex()))
-
-        Files.delete(link)
-        Files.createSymbolicLink(link, tmp.resolve("other.txt").write("two"))
-        assertTrue(before != Files.readString(directoryIndex()))
-    }
-
-    @Test
     fun `a missing extra directory fails clearly`() {
         val error = assertFailsWith<IllegalArgumentException> { ExtraDirectory(tmp.resolve("absent")).toLayer() }
         assertContains(error.message!!, "does not exist")

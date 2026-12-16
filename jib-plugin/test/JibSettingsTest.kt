@@ -39,11 +39,11 @@ class JibSettingsTest : TempDirTest() {
         to: TargetImageSettings = targetImage(),
         application: ApplicationSettings = applicationSettings(),
         container: ContainerSettings = containerSettings(),
-        extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
+        extraDirectories: ExtraDirectoriesSettings = object : ExtraDirectoriesSettings {},
     ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries = false)
 
     private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
-        toBuild(runtimeClasspath, jar, classes, resources, directoryIndex(), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
+        toBuild(runtimeClasspath, jar, classes, resources, "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
 
     @Test
     fun `defaults follow the module`() {
@@ -76,24 +76,15 @@ class JibSettingsTest : TempDirTest() {
     }
 
     @Test
-    fun `the module's jib directory is the default extra directory, only when it exists`() {
+    fun `extra directories are empty by default even if jib exists`() {
+        tmp.resolve("jib").createDirectories()
+
         assertEquals(emptyList(), values().build().extraDirectories)
-
-        tmp.resolve("jib").createDirectories()
-        assertEquals(listOf(ExtraDirectory(tmp.resolve("jib"))), values().build().extraDirectories)
-    }
-
-    @Test
-    fun `an empty paths list means no extra directories, not the default`() {
-        tmp.resolve("jib").createDirectories()
-
-        assertEquals(emptyList(), values(extraDirectories = extraDirectoriesSettings(paths = emptyList())).build().extraDirectories)
     }
 
     @Test
     fun `invalid permissions fail even when no extra directory exists`() {
         val extra = object : ExtraDirectoriesSettings {
-            override val paths = null
             override val permissions = mapOf("/bin/start" to "798")
         }
 
@@ -177,10 +168,6 @@ private fun entrypointSettings(
 ) = object : EntrypointSettings {
     override val mode = mode
     override val command = command
-}
-
-private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {
-    override val paths = paths
 }
 
 private fun outputPaths() = object : OutputPathsSettings {

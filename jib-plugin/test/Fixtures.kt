@@ -24,8 +24,6 @@ abstract class TempDirTest {
         tmp.toFile().deleteRecursively()
     }
 
-    fun directoryIndex(): Path = tmp.resolve("directory.index").also { indexJibDirectory(tmp.resolve("jib"), it) }
-
     /** Writes a JAR with the given entries; [mainClass] goes into the manifest when set. */
     fun jar(relative: String, mainClass: String? = null, entries: Map<String, ByteArray> = emptyMap()): Path {
         val path = tmp.resolve(relative).also { it.parent.createDirectories() }

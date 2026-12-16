@@ -2,7 +2,6 @@ package io.ktor.toolchain.jib
 
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
 import java.nio.file.Path
-import kotlin.io.path.createDirectories
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -25,11 +24,11 @@ class DockerTest {
         to: TargetImageSettings = targetImage(),
         application: ApplicationSettings = applicationSettings(),
         container: ContainerSettings = containerSettings(),
-        extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
+        extraDirectories: ExtraDirectoriesSettings = object : ExtraDirectoriesSettings {},
     ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries = false)
 
     private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
-        toBuild(module, tmp.resolve("jib"), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
+        toBuild(module, "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
 
     @Test
     fun `defaults follow the module`() {
@@ -167,15 +166,6 @@ class DockerTest {
     }
 
     @Test
-    fun `the module's jib directory is the default extra directory, an empty list means none`() {
-        assertEquals(emptyList(), values().build().extraDirectories)
-
-        tmp.resolve("jib").createDirectories()
-        assertEquals(listOf(ExtraDirectory(tmp.resolve("jib"))), values().build().extraDirectories)
-        assertEquals(emptyList(), values(extraDirectories = extraDirectoriesSettings(paths = emptyList())).build().extraDirectories)
-    }
-
-    @Test
     fun `entrypoint validations enforce command consistency`() {
         assertFailsWith<IllegalArgumentException> {
             values(
@@ -288,10 +278,6 @@ private fun entrypointSettings(
 ) = object : EntrypointSettings {
     override val mode = mode
     override val command = command
-}
-
-private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {
-    override val paths = paths
 }
 
 private fun outputPaths() = object : OutputPathsSettings {

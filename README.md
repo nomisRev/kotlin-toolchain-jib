@@ -10,7 +10,7 @@ The Jib plugin provides first-class container image creation for Kotlin Toolchai
 
 Start at `jib-plugin/plugin.yaml` and `jib-plugin/src/JibBuild.kt`. Run the plugin tests with `./kotlin test -m jib-plugin`.
 Run `sh integration-tests/output-paths.sh` to check custom outputs in a temporary project using the real wrapper and a `scratch` base.
-Run `sh integration-tests/extra-directories.sh` to check automatic discovery, explicit mappings, permissions and disabling extra files.
+Run `sh integration-tests/extra-directories.sh` to check explicit mappings, permissions and changes to copied files.
 Run `sh integration-tests/commands.sh` to verify the three registered commands.
 Run `sh integration-tests/load-image.sh` to check the Docker client handoff without a daemon.
 Run `sh integration-tests/jvm-flags.sh` to verify JVM flags appear in the image and the Jib build log.
@@ -36,7 +36,7 @@ Jib logs the container entrypoint during the build. The plugin then prints the d
 
 If you used `runDocker`, remove the `run` block from `module.yaml` and use `loadImage` followed by your container CLI. Supply port mappings and runtime variables there, for example `docker run --rm -p 8080:8080 -e JWT_SECRET <image>` to forward an exported variable. Keep secrets out of `container.environment` because those values are stored in the image.
 
-The Toolchain tracks the conventional `jib/` directory in an incremental `indexJibDirectory` task. This keeps it separate from explicitly configured inputs, including `from: jib`. The index records paths and file hashes even when an explicit mapping replaces the default. Image commands still run on every invocation to account for mutable base images and external actions such as publishing.
+Image commands still run on every invocation to account for mutable base images and external actions such as publishing.
 
 All image tasks of a module share one Jib layer cache, `build/tasks/_<module>_jib-cache`, so switching between `buildImage`, `loadImage` and `publishImage` only rebuilds changed layers.
 
@@ -50,7 +50,7 @@ The `jib-plugin` settings configure image creation: `from`, `to`, `application`,
 - `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
   On Java 9+, the launcher reads the raw classpath from `jib-classpath-file`. Avoid spaces, quotes, backslashes and `#` in image classpath entries because Java interprets them as argument file syntax.
   Jib’s build log and the image entrypoint include `application.jvmFlags`. Keep secrets out of JVM flags.
-- `extraDirectories.paths` defaults to copying the contents of the module's `jib/` directory to the image root when it exists. An explicit list replaces that default. Use `[{ from: jib, into: /srv }]` to change its destination or `[]` to disable copying.
+- `extraDirectories.paths` lists the directories to copy. Omitting it or setting it to `[]` copies no extra files. Each `from` path is relative to the module and `into` defaults to the image root.
   Jib copies the contents of linked files under the link name, even when the target is outside the source directory. Exclude links to files you don't want in the image. Linked directories appear as empty directories.
 - `extraDirectories.permissions` maps absolute image paths or globs to quoted three-digit octal modes. Exact paths take priority, then the first matching glob wins. Jib defaults to `644` for files and `755` for directories. A directory mode applies only to its own entry. Globs use the host filesystem's Java syntax, as do `includes` and `excludes`. Those two filters match paths relative to the source directory.
 - `outputPaths` configures `buildImage` only. Set `tar`, `digest`, `imageId`, or `imageJson` relative to the module directory. Unset paths default to the task output directory. `loadImage` and `publishImage` each write metadata in their own task output directory.
@@ -68,6 +68,16 @@ plugins:
       jvmFlags: [-XX:MaxRAMPercentage=75]
     container:
       environment: { HOST: 0.0.0.0 }
+```
+
+### Migrating from automatic `jib/` discovery
+
+**Existing builds that rely on `jib/` will silently omit its files.** Add this mapping under `plugins.jib-plugin` in `module.yaml` to keep copying the directory contents to the image root.
+
+```yaml
+extraDirectories:
+  paths:
+    - from: jib
 ```
 
 ### Migrating from `files.rules`

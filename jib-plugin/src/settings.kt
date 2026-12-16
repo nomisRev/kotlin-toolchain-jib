@@ -21,7 +21,7 @@ interface JibSettings {
     /** The container configuration (`container`). */
     val container: ContainerSettings
 
-    /** Extra files added to the image root (`extraDirectories`). */
+    /** Extra files copied into the image (`extraDirectories`). */
     val extraDirectories: ExtraDirectoriesSettings
 
     /** The Docker client used by `loadImage` (`dockerClient`). */
@@ -203,8 +203,9 @@ enum class EntrypointModeSetting {
 
 @Configurable
 interface ExtraDirectoriesSettings {
-    /** Directories copied into the image. Unset: the module's `jib` directory, when it exists. `[]`: none. */
-    val paths: List<ExtraDirectorySettings>?
+    /** Only explicitly listed directories are copied. Each destination defaults to the image root. */
+    val paths: List<ExtraDirectorySettings>
+        get() = emptyList()
 
     /** Octal permissions for extra files and directories. Exact image paths win, then the first matching glob. */
     val permissions: Map<String, String>

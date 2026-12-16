@@ -18,7 +18,6 @@ fun buildImage(
     @Input jar: CompilationArtifact,
     @Input classes: CompilationArtifact,
     @Input resources: ModuleSources,
-    @Input directoryIndex: Path,
     from: BaseImageSettings,
     to: TargetImageSettings,
     application: ApplicationSettings,
@@ -33,7 +32,7 @@ fun buildImage(
     @Output outputDir: Path,
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
 
@@ -44,7 +43,6 @@ fun loadImage(
     @Input jar: CompilationArtifact,
     @Input classes: CompilationArtifact,
     @Input resources: ModuleSources,
-    @Input directoryIndex: Path,
     from: BaseImageSettings,
     to: TargetImageSettings,
     application: ApplicationSettings,
@@ -59,7 +57,7 @@ fun loadImage(
     @Output outputDir: Path,
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment))
 }
 
@@ -70,7 +68,6 @@ fun publishImage(
     @Input jar: CompilationArtifact,
     @Input classes: CompilationArtifact,
     @Input resources: ModuleSources,
-    @Input directoryIndex: Path,
     from: BaseImageSettings,
     to: TargetImageSettings,
     application: ApplicationSettings,
@@ -84,7 +81,7 @@ fun publishImage(
     @Output outputDir: Path,
 ) {
     val build = JibSettingsValues(from, to, application, container, extraDirectories, allowInsecureRegistries = allowInsecureRegistries)
-        .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
+        .toBuild(runtimeClasspath, jar, classes, resources, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     requirePushTarget(to.image, moduleName, "to.image")
     build.containerize(JibTarget.Registry)
 }
@@ -105,7 +102,6 @@ internal fun JibSettingsValues.toBuild(
     jar: CompilationArtifact,
     classes: CompilationArtifact,
     resources: ModuleSources,
-    directoryIndex: Path,
     moduleName: String,
     moduleVersion: String?,
     moduleJdkVersion: Int,
@@ -113,7 +109,6 @@ internal fun JibSettingsValues.toBuild(
     outputDir: Path,
 ): JibBuild = toBuild(
     ModuleOutputs(runtimeClasspath.resolvedFiles, jar.artifact, classes.artifact, resources.sourceDirectories),
-    readJibDirectory(directoryIndex),
     moduleName,
     moduleVersion,
     moduleJdkVersion,
@@ -123,7 +118,6 @@ internal fun JibSettingsValues.toBuild(
 
 internal fun JibSettingsValues.toBuild(
     module: ModuleOutputs,
-    defaultExtraDirectory: Path,
     moduleName: String,
     moduleVersion: String?,
     moduleJdkVersion: Int,
@@ -208,10 +202,7 @@ internal fun JibSettingsValues.toBuild(
             },
             creationTime = container.creationTime,
         ),
-        extraDirectories = extraDirectoriesOrDefault(
-            extraDirectories.paths?.map { ExtraDirectory(it.from, it.into, it.includes, it.excludes) },
-            defaultExtraDirectory,
-        ),
+        extraDirectories = extraDirectories.paths.map { ExtraDirectory(it.from, it.into, it.includes, it.excludes) },
         extraPermissions = extraDirectories.permissions.mapValues { FilePermissions.fromOctalString(it.value) },
         allowInsecureRegistries = allowInsecureRegistries,
         workDir = outputDir,

@@ -14,8 +14,6 @@ import kotlin.test.assertTrue
 
 /** Extra directories (0009): every path is an entry, so empty folders and directory permissions survive. */
 class ExtraDirectoriesTest : TempDirTest() {
-    private val time = Instant.ofEpochSecond(1)
-
     private fun FileEntriesLayer.paths() = entries.map { it.extractionPath.toString() }
     private fun FileEntriesLayer.mode(path: String) = entries.single { it.extractionPath.toString() == path }.permissions.toOctalString()
 
@@ -23,12 +21,12 @@ class ExtraDirectoriesTest : TempDirTest() {
     fun `an empty folder is an entry with default directory permissions`() {
         val dir = tmp.resolve("extra").also { it.resolve("data").createDirectories() }
 
-        val layer = ExtraDirectory(dir, into = "/app").toLayer(time)
+        val layer = ExtraDirectory(dir, into = "/app").toLayer()
 
         assertEquals(listOf("/app/data"), layer.paths())
         assertTrue(layer.entries.single().sourceFile.isDirectory())
         assertEquals("755", layer.mode("/app/data"))
-        assertEquals(time, layer.entries.single().modificationTime)
+        assertEquals(Instant.ofEpochSecond(1), layer.entries.single().modificationTime)
     }
 
     @Test
@@ -38,11 +36,7 @@ class ExtraDirectoriesTest : TempDirTest() {
 
         val build = jibBuild(
             extraDirectories = listOf(ExtraDirectory(dir, into = "/app")),
-            files = JibFilesConfig(
-                rules = listOf(
-                    FileRule(pattern = "/app/data", permissions = FilePermissions.fromOctalString("777")),
-                ),
-            ),
+            extraPermissions = mapOf("/app/data" to FilePermissions.fromOctalString("777")),
         )
         val plan = build.plan()
 
@@ -51,26 +45,24 @@ class ExtraDirectoriesTest : TempDirTest() {
     }
 
     @Test
-    fun `the first matching rule wins, an exact path has no priority over an earlier glob`() {
+    fun `exact image paths win, otherwise the first matching glob wins`() {
         val dir = tmp.resolve("extra")
         dir.resolve("bin/run.sh").write("#!/bin/sh")
         dir.resolve("conf/app.conf").write("x")
 
         val build = jibBuild(
             extraDirectories = listOf(ExtraDirectory(dir, into = "/app")),
-            files = JibFilesConfig(
-                rules = listOf(
-                    FileRule(pattern = "/app/bin/*", permissions = FilePermissions.fromOctalString("750")),
-                    FileRule(pattern = "/app/bin/*.sh", permissions = FilePermissions.fromOctalString("755")),
-                    FileRule(pattern = "/app/conf/**", permissions = FilePermissions.fromOctalString("600")),
-                    FileRule(pattern = "/app/conf/app.conf", permissions = FilePermissions.fromOctalString("640")),
-                ),
+            extraPermissions = mapOf(
+                "/app/bin/*" to FilePermissions.fromOctalString("750"),
+                "/app/bin/*.sh" to FilePermissions.fromOctalString("755"),
+                "/app/conf/**" to FilePermissions.fromOctalString("600"),
+                "/app/conf/app.conf" to FilePermissions.fromOctalString("640"),
             ),
         )
         val plan = build.plan()
 
         assertEquals("750", plan.entry("/app/bin/run.sh").permissions.toOctalString())
-        assertEquals("600", plan.entry("/app/conf/app.conf").permissions.toOctalString())
+        assertEquals("640", plan.entry("/app/conf/app.conf").permissions.toOctalString())
     }
 
     @Test
@@ -81,8 +73,8 @@ class ExtraDirectoriesTest : TempDirTest() {
         dir.resolve("cache/tmp.bin").write("c")
         dir.resolve("empty").createDirectories()
 
-        val included = ExtraDirectory(dir, includes = listOf("*.sh")).toLayer(time)
-        val excluded = ExtraDirectory(dir, excludes = listOf("cache/**")).toLayer(time)
+        val included = ExtraDirectory(dir, includes = listOf("*.sh")).toLayer()
+        val excluded = ExtraDirectory(dir, excludes = listOf("cache/**")).toLayer()
 
         assertEquals(listOf("/a.sh"), included.paths())
         assertEquals(listOf("/a.sh", "/b.txt", "/cache", "/empty"), excluded.paths())
@@ -94,7 +86,7 @@ class ExtraDirectoriesTest : TempDirTest() {
         val dir = tmp.resolve("extra").createDirectories()
         Files.createSymbolicLink(dir.resolve("linked"), real)
 
-        val layer = ExtraDirectory(dir, into = "/app").toLayer(time)
+        val layer = ExtraDirectory(dir, into = "/app").toLayer()
 
         // The link itself is an entry; its contents are not walked.
         assertEquals(listOf("/app/linked"), layer.paths())
@@ -144,7 +136,7 @@ class ExtraDirectoriesTest : TempDirTest() {
 
     @Test
     fun `a missing extra directory fails clearly`() {
-        val error = assertFailsWith<IllegalArgumentException> { ExtraDirectory(tmp.resolve("absent")).toLayer(time) }
+        val error = assertFailsWith<IllegalArgumentException> { ExtraDirectory(tmp.resolve("absent")).toLayer() }
         assertContains(error.message!!, "does not exist")
     }
 }

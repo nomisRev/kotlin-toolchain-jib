@@ -2,7 +2,6 @@ package io.ktor.toolchain.jib
 
 import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import java.nio.file.Files
-import java.time.Instant
 import kotlin.io.path.createDirectories
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -40,11 +39,9 @@ class TarImageTest : TempDirTest() {
         val build = jibBuild(
             dependencies = listOf(a, b),
             extraDirectories = listOf(ExtraDirectory(extra, into = "/srv")),
-            files = JibFilesConfig(
-                rules = listOf(
-                    FileRule(pattern = "/srv/data", permissions = FilePermissions.fromOctalString("777"), ownership = "1001:1002"),
-                    FileRule(pattern = "/app/jib-classpath-file", modificationTime = Instant.ofEpochSecond(100)),
-                ),
+            extraPermissions = mapOf(
+                "/srv/data" to FilePermissions.fromOctalString("777"),
+                "/app/**" to FilePermissions.fromOctalString("600"),
             ),
         )
 
@@ -61,10 +58,10 @@ class TarImageTest : TempDirTest() {
         val data = image.layerEntries.getValue("/srv/data")
         assertTrue(data.isDirectory)
         assertEquals("777", data.mode.toString(8))
-        assertEquals(1001L, data.uid)
-        assertEquals(1002L, data.gid)
         assertTrue(image.layerEntries.getValue("/srv/linked").isDirectory)
-        assertEquals(100, image.layerEntries.getValue("/app/jib-classpath-file").mtime)
+        val argumentFile = image.layerEntries.getValue("/app/jib-classpath-file")
+        assertEquals("644", argumentFile.mode.toString(8))
+        assertEquals(1L, argumentFile.mtime)
     }
 
     @Test

@@ -3,6 +3,7 @@ package io.ktor.toolchain.jib
 import com.google.cloud.tools.jib.api.buildplan.ContainerBuildPlan
 import com.google.cloud.tools.jib.api.buildplan.FileEntriesLayer
 import com.google.cloud.tools.jib.api.buildplan.FileEntry
+import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.jar.Attributes
@@ -50,7 +51,7 @@ abstract class TempDirTest {
         container: JibContainerConfig = JibContainerConfig(),
         targetJavaVersion: Int = 21,
         extraDirectories: List<ExtraDirectory> = emptyList(),
-        files: JibFilesConfig = JibFilesConfig(),
+        extraPermissions: Map<String, FilePermissions> = emptyMap(),
     ) = JibBuild(
         module = ModuleOutputs(
             runtimeClasspath = dependencies + listOf(appJar), // not `+ appJar`: a Path is an Iterable of its name segments
@@ -65,7 +66,7 @@ abstract class TempDirTest {
         application = application,
         container = container,
         extraDirectories = extraDirectories,
-        files = files,
+        extraPermissions = extraPermissions,
         workDir = tmp.resolve("work"),
     )
 }

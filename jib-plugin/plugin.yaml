@@ -18,7 +18,6 @@ tasks:
       application: ${pluginSettings.application}
       container: ${pluginSettings.container}
       extraDirectories: ${pluginSettings.extraDirectories}
-      files: ${pluginSettings.files}
       outputPaths: ${pluginSettings.outputPaths}
       allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       moduleName: ${module.name}
@@ -39,7 +38,6 @@ tasks:
       application: ${pluginSettings.application}
       container: ${pluginSettings.container}
       extraDirectories: ${pluginSettings.extraDirectories}
-      files: ${pluginSettings.files}
       dockerClient: ${pluginSettings.dockerClient}
       allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       moduleName: ${module.name}
@@ -60,7 +58,6 @@ tasks:
       application: ${pluginSettings.application}
       container: ${pluginSettings.container}
       extraDirectories: ${pluginSettings.extraDirectories}
-      files: ${pluginSettings.files}
       allowInsecureRegistries: ${pluginSettings.allowInsecureRegistries}
       moduleName: ${module.name}
       moduleVersion: ${module.settings.publishing.version}

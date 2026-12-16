@@ -9,8 +9,8 @@ import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** The `jib` settings mapping onto [JibBuild]: defaults, credentials (0005) and the target Java version (0016). */
 class JibSettingsTest : TempDirTest() {
@@ -40,8 +40,7 @@ class JibSettingsTest : TempDirTest() {
         application: ApplicationSettings = applicationSettings(),
         container: ContainerSettings = containerSettings(),
         extraDirectories: ExtraDirectoriesSettings = extraDirectoriesSettings(),
-        files: FilesSettings = filesSettings(),
-    ) = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths(), allowInsecureRegistries = false)
+    ) = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths(), allowInsecureRegistries = false)
 
     private fun JibSettingsValues.build(moduleJdkVersion: Int = 25, moduleJavaRelease: Int? = null, moduleVersion: String? = null) =
         toBuild(runtimeClasspath, jar, classes, resources, directoryIndex(), "auth-demo", moduleVersion, moduleJdkVersion, moduleJavaRelease, tmp.resolve("out"))
@@ -92,6 +91,16 @@ class JibSettingsTest : TempDirTest() {
     }
 
     @Test
+    fun `invalid permissions fail even when no extra directory exists`() {
+        val extra = object : ExtraDirectoriesSettings {
+            override val paths = null
+            override val permissions = mapOf("/bin/start" to "798")
+        }
+
+        assertFailsWith<IllegalArgumentException> { values(extraDirectories = extra).build() }
+    }
+
+    @Test
     fun `the module version tags the image unless the reference has a tag`() {
         assertEquals("auth-demo:1.0.1", values().build(moduleVersion = "1.0.1").to.reference)
         assertEquals("ghcr.io/me/app:1.0.1", values(to = targetImage(image = "ghcr.io/me/app")).build(moduleVersion = "1.0.1").to.reference)
@@ -103,23 +112,12 @@ class JibSettingsTest : TempDirTest() {
         val build = values(
             application = applicationSettings(mainClass = "app.Main", mode = ApplicationModeSetting.Packaged),
             container = containerSettings(entrypoint = entrypointSettings(mode = EntrypointModeSetting.Custom, command = listOf("sh"))),
-            files = filesSettings(
-                modificationTime = "2026-01-01T00:00:00Z",
-                rules = listOf(
-                    fileRuleSettings(pattern = "/app/config/**", permissions = "600", ownership = "1000:1000"),
-                ),
-            ),
         ).build()
 
         assertEquals("app.Main", build.application.mainClass)
         assertEquals(listOf("sh"), build.container.entrypoint.command)
         assertEquals(EntrypointMode.Custom, build.container.entrypoint.mode)
         assertEquals(ApplicationModeSetting.Packaged, build.application.mode)
-        assertEquals("2026-01-01T00:00:00Z", build.files.modificationTime)
-        assertEquals(1, build.files.rules.size)
-        assertEquals("/app/config/**", build.files.rules[0].pattern)
-        assertEquals("600", build.files.rules[0].permissions?.toOctalString())
-        assertEquals("1000:1000", build.files.rules[0].ownership)
         assertNull(build.container.user)
     }
 }
@@ -183,26 +181,6 @@ private fun entrypointSettings(
 
 private fun extraDirectoriesSettings(paths: List<ExtraDirectorySettings>? = null) = object : ExtraDirectoriesSettings {
     override val paths = paths
-}
-
-private fun filesSettings(
-    modificationTime: String = "EPOCH_PLUS_SECOND",
-    rules: List<FileRuleSettings> = emptyList(),
-) = object : FilesSettings {
-    override val modificationTime = modificationTime
-    override val rules = rules
-}
-
-private fun fileRuleSettings(
-    pattern: String,
-    permissions: String? = null,
-    ownership: String? = null,
-    modificationTime: String? = null,
-) = object : FileRuleSettings {
-    override val pattern = pattern
-    override val permissions = permissions
-    override val ownership = ownership
-    override val modificationTime = modificationTime
 }
 
 private fun outputPaths() = object : OutputPathsSettings {

@@ -24,9 +24,6 @@ interface JibSettings {
     /** Extra files added to the image root (`extraDirectories`). */
     val extraDirectories: ExtraDirectoriesSettings
 
-    /** Image file metadata, permissions, ownership and modification times (`files`). */
-    val files: FilesSettings
-
     /** The Docker client used by `loadImage` (`dockerClient`). */
     val dockerClient: DockerClientSettings
 
@@ -208,38 +205,10 @@ enum class EntrypointModeSetting {
 interface ExtraDirectoriesSettings {
     /** Directories copied into the image. Unset: the module's `jib` directory, when it exists. `[]`: none. */
     val paths: List<ExtraDirectorySettings>?
-}
 
-@Configurable
-interface FilesSettings {
-    /** Modification time of application and extra files: `EPOCH_PLUS_SECOND` (default) or an ISO 8601 date-time. */
-    val modificationTime: String
-        get() = "EPOCH_PLUS_SECOND"
-
-    /** Ordered rules for file permissions, ownership and modification times. */
-    val rules: List<FileRuleSettings>
-        get() = emptyList()
-}
-
-@Configurable
-interface FileRuleSettings {
-    /** Case-sensitive Unix path or glob. A single `*` stays within a path component and `**` spans directories. */
-    val pattern: String
-
-    /** Octal file permissions (e.g. `644`, `755`, `600`). */
-    val permissions: String?
-        get() = null
-
-    /**
-     * Prefer numeric `UID:GID` (e.g. `1001:1002`). An omitted group defaults to GID 0.
-     * Jib stores user and group names in tar headers and leaves the corresponding numeric ID at 0.
-     */
-    val ownership: String?
-        get() = null
-
-    /** Modification time: `EPOCH_PLUS_SECOND`, `EPOCH`, `USE_CURRENT_TIMESTAMP`, or an ISO 8601 date-time string. */
-    val modificationTime: String?
-        get() = null
+    /** Octal permissions for extra files and directories. Exact image paths win, then the first matching glob. */
+    val permissions: Map<String, String>
+        get() = emptyMap()
 }
 
 @Configurable

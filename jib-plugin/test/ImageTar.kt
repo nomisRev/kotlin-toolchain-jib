@@ -12,10 +12,6 @@ data class TarEntry(
     val isDirectory: Boolean,
     val mtime: Long,
     val content: ByteArray,
-    val uid: Long = 0,
-    val gid: Long = 0,
-    val uname: String = "",
-    val gname: String = "",
 )
 
 /**
@@ -26,16 +22,12 @@ class ImageTar(private val files: Map<String, ByteArray>) {
     val config: String get() = files.getValue(Regex("\"Config\":\"([^\"]+)\"").find(manifest)!!.groupValues[1]).decodeToString()
     val manifest: String get() = files.getValue("manifest.json").decodeToString()
 
-    /** Preserve repeated directory headers in manifest order. */
-    val entriesInLayerOrder: List<TarEntry> by lazy {
+    /** The last header for each absolute path in the image. */
+    val layerEntries: Map<String, TarEntry> by lazy {
         Regex("\"Layers\":\\[([^]]*)]").find(manifest)!!.groupValues[1].split(",")
             .map { it.trim('"') }
             .flatMap { layer -> readTar(GZIPInputStream(files.getValue(layer).inputStream())) }
-    }
-
-    /** The last header for each absolute path in the image. */
-    val layerEntries: Map<String, TarEntry> by lazy {
-        entriesInLayerOrder.associateBy { "/" + it.name.trimEnd('/') }
+            .associateBy { "/" + it.name.trimEnd('/') }
     }
 
     companion object {
@@ -54,12 +46,8 @@ private fun readTar(input: InputStream): List<TarEntry> = buildList {
         val content = input.readNBytes(size.toInt())
         input.skipNBytes((512 - size % 512) % 512)
         val mode = octal(100, 8).toInt() and 0b111_111_111
-        val uid = octal(108, 8)
-        val gid = octal(116, 8)
         val mtime = octal(136, 12)
         val isDirectory = header[156] == '5'.code.toByte()
-        val uname = field(265, 32)
-        val gname = field(297, 32)
-        add(TarEntry(name, mode, isDirectory, mtime, content, uid, gid, uname, gname))
+        add(TarEntry(name, mode, isDirectory, mtime, content))
     }
 }

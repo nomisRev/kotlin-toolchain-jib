@@ -45,8 +45,15 @@ cat >> app/module.yaml <<'YAML'
         - from: jib
           into: /srv
           excludes: ["skip.txt"]
+      permissions:
+        "/srv/*.txt": "600"
+        "/srv/keep.txt": "750"
 YAML
 check_files "srv/keep.txt"
+# The exact image path takes precedence over the earlier glob.
+while read -r layer; do
+    tar -xOf "$image" "$layer" | tar -tvzf -
+done < layers | grep -E '^-rwxr-x---.* srv/keep[.]txt$'
 
 cp defaults.yaml app/module.yaml
 check_files "keep.txt

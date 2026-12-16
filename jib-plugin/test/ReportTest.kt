@@ -2,7 +2,6 @@ package io.ktor.toolchain.jib
 
 import kotlin.test.Test
 import kotlin.test.assertContains
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -20,19 +19,6 @@ class ReportTest : TempDirTest() {
     fun `Jib validates additional tags at build time`() {
         val build = jibBuild().copy(tags = listOf("bad tag"))
         assertFailsWith<IllegalArgumentException> { build.containerize(JibTarget.Tar(tmp.resolve("bad.tar"))) }
-    }
-
-    @Test
-    fun `warn about numeric IDs for named ownership`() {
-        val rules = listOf("demo:staff", "demo:2002", "1001:staff", "demo", "1001", "1001:2002").mapIndexed { index, owner ->
-            FileRule("/file$index", ownership = owner)
-        }
-        val warnings = JibFilesConfig(rules = rules).ownershipWarnings()
-        assertContains(warnings[0], "files.rules[0].ownership 'demo:staff' writes numeric IDs 0:0")
-        assertContains(warnings[1], "files.rules[1].ownership 'demo:2002' writes numeric IDs 0:2002")
-        assertContains(warnings[2], "files.rules[2].ownership '1001:staff' writes numeric IDs 1001:0")
-        assertContains(warnings[3], "files.rules[3].ownership 'demo' writes numeric IDs 0:0")
-        assertEquals(4, warnings.size)
     }
 
     @Test

@@ -10,7 +10,7 @@ The Jib plugin provides first-class container image creation for Kotlin Toolchai
 
 Start at `jib-plugin/plugin.yaml` and `jib-plugin/src/JibBuild.kt`. Run the plugin tests with `./kotlin test -m jib-plugin`.
 Run `sh integration-tests/output-paths.sh` to check custom outputs in a temporary project using the real wrapper and a `scratch` base.
-Run `sh integration-tests/extra-directories.sh` to check automatic discovery, explicit mappings and disabling extra files.
+Run `sh integration-tests/extra-directories.sh` to check automatic discovery, explicit mappings, permissions and disabling extra files.
 Run `sh integration-tests/commands.sh` to verify the three registered commands.
 Run `sh integration-tests/load-image.sh` to check the Docker client handoff without a daemon.
 Run `sh integration-tests/jvm-flags.sh` to verify JVM flags appear in the image and the Jib build log.
@@ -44,7 +44,7 @@ The explicit task form is `./kotlin task :app:buildImage@jib-plugin`. `buildImag
 
 ## Configuration schema
 
-The `jib-plugin` settings configure image creation: `from`, `to`, `application`, `container`, `extraDirectories`, `files`, `dockerClient`, `outputPaths`, and `allowInsecureRegistries`.
+The `jib-plugin` settings configure image creation: `from`, `to`, `application`, `container`, `extraDirectories`, `dockerClient`, `outputPaths`, and `allowInsecureRegistries`.
 
 - `from.javaVersion`: picks the default base image `eclipse-temurin:<javaVersion>-jre` and is checked against `settings.jvm.release`. Defaults to the module JDK version. With a custom `from.image`, set it to the Java version that image provides: the plugin can't read it from the image, so `from.image: eclipse-temurin:21-jre` with JDK 25 and no `javaVersion` passes the check and fails at runtime.
 - `application`: configuration for application layout, packaging mode (`exploded` or `packaged`), root directory (`/app`), main class, JVM flags, and extra classpath.
@@ -52,8 +52,7 @@ The `jib-plugin` settings configure image creation: `from`, `to`, `application`,
   Jib’s build log and the image entrypoint include `application.jvmFlags`. Keep secrets out of JVM flags.
 - `extraDirectories.paths` defaults to copying the contents of the module's `jib/` directory to the image root when it exists. An explicit list replaces that default. Use `[{ from: jib, into: /srv }]` to change its destination or `[]` to disable copying.
   Jib copies the contents of linked files under the link name, even when the target is outside the source directory. Exclude links to files you don't want in the image. Linked directories appear as empty directories.
-- `files.rules[].pattern` matches the entire container path, preserving case and Unicode spelling on every host. Use `/` as the separator. Within one component, `*` matches zero or more characters, `?` matches one, and `[a-z]` or `[!0-9]` matches one character in or outside a range. Use `{bin,lib}` for alternatives without nesting. Only `**` spans separators, so `/app/**` matches descendants and excludes `/app` itself. The `includes` and `excludes` under `extraDirectories.paths` use the host filesystem's glob syntax.
-- For `files.rules[].ownership`, use numeric IDs such as `"1001:1002"` to set the UID and GID. An omitted group defaults to GID 0. Jib stores names in tar headers without looking them up in the base image. For example, `"demo:staff"` writes numeric IDs `0:0` and `"1001:staff"` writes `1001:0`. Changing `container.user` only changes the process identity.
+- `extraDirectories.permissions` maps absolute image paths or globs to quoted three-digit octal modes. Exact paths take priority, then the first matching glob wins. Jib defaults to `644` for files and `755` for directories. A directory mode applies only to its own entry. Globs use the host filesystem's Java syntax, as do `includes` and `excludes`. Those two filters match paths relative to the source directory.
 - `outputPaths` configures `buildImage` only. Set `tar`, `digest`, `imageId`, or `imageJson` relative to the module directory. Unset paths default to the task output directory. `loadImage` and `publishImage` each write metadata in their own task output directory.
 - `container`: runtime container configuration including arguments (`args`), entrypoint (`mode: generated | inherit | custom`), environment, exposed ports, volumes, labels, user, working directory, and format (`docker` or `oci`).
 - `container.ports` exposes image ports from 1 through 65535. Use a single port or an inclusive ascending range, optionally followed by `/tcp` (default) or `/udp`. For example, `["8080", "5300-5302/udp"]` exposes one TCP port and three UDP ports. Use `docker run -p` to map host ports.
@@ -70,6 +69,25 @@ plugins:
     container:
       environment: { HOST: 0.0.0.0 }
 ```
+
+### Migrating from `files.rules`
+
+Remove the `files` block. Move permissions for copied files and directories to `extraDirectories.permissions`. For example, this makes `jib/bin/start.sh` executable at `/srv/bin/start.sh` and restricts the other scripts to their owner.
+
+```yaml
+plugins:
+  jib-plugin:
+    enabled: true
+    extraDirectories:
+      paths:
+        - from: jib
+          into: /srv
+      permissions:
+        "/srv/bin/*.sh": "700"
+        "/srv/bin/start.sh": "755"
+```
+
+Permissions no longer apply to application classes, dependencies or JVM argument files. Jib supplies ownership and file modification times. The plugin no longer sets per-file owners, propagates directory metadata across layers or accepts `files.modificationTime`. The image's `container.creationTime` setting is unchanged.
 
 ## Image name and tag
 

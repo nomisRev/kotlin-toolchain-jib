@@ -24,7 +24,6 @@ fun buildImage(
     application: ApplicationSettings,
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
-    files: FilesSettings,
     @Output outputPaths: OutputPathsSettings,
     allowInsecureRegistries: Boolean,
     moduleName: String,
@@ -33,7 +32,7 @@ fun buildImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, outputPaths, allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, outputPaths, allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.containerize(JibTarget.Tar(outputPaths.tar ?: outputDir.resolve("jib-image.tar")))
 }
@@ -51,7 +50,6 @@ fun loadImage(
     application: ApplicationSettings,
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
-    files: FilesSettings,
     dockerClient: DockerClientSettings,
     allowInsecureRegistries: Boolean,
     moduleName: String,
@@ -60,7 +58,7 @@ fun loadImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     build.containerize(JibTarget.DockerDaemon(dockerClient.executable, dockerClient.environment))
 }
@@ -78,7 +76,6 @@ fun publishImage(
     application: ApplicationSettings,
     container: ContainerSettings,
     @Input extraDirectories: ExtraDirectoriesSettings,
-    files: FilesSettings,
     allowInsecureRegistries: Boolean,
     moduleName: String,
     moduleVersion: String?,
@@ -86,7 +83,7 @@ fun publishImage(
     moduleJavaRelease: Int?,
     @Output outputDir: Path,
 ) {
-    val build = JibSettingsValues(from, to, application, container, extraDirectories, files, allowInsecureRegistries = allowInsecureRegistries)
+    val build = JibSettingsValues(from, to, application, container, extraDirectories, allowInsecureRegistries = allowInsecureRegistries)
         .toBuild(runtimeClasspath, jar, classes, resources, directoryIndex, moduleName, moduleVersion, moduleJdkVersion, moduleJavaRelease, outputDir)
     requirePushTarget(to.image, moduleName, "to.image")
     build.containerize(JibTarget.Registry)
@@ -99,7 +96,6 @@ internal class JibSettingsValues(
     val application: ApplicationSettings,
     val container: ContainerSettings,
     val extraDirectories: ExtraDirectoriesSettings,
-    val files: FilesSettings,
     val outputPaths: OutputPathsSettings? = null,
     val allowInsecureRegistries: Boolean,
 )
@@ -173,44 +169,6 @@ internal fun JibSettingsValues.toBuild(
     }
 
     val toRef = targetReference(to.image, moduleName, moduleVersion)
-    val parsedFileRules = files.rules.mapIndexed { index, rule ->
-        require(rule.pattern.isNotBlank()) { "files.rules[$index].pattern cannot be blank" }
-        val permissions = rule.permissions?.let { octal ->
-            require(octal.isNotBlank()) { "files.rules[$index].permissions cannot be blank" }
-            try {
-                FilePermissions.fromOctalString(octal)
-            } catch (e: Exception) {
-                throw IllegalArgumentException("Invalid octal permissions '$octal' in files.rules[$index].permissions", e)
-            }
-        }
-        val ownership = rule.ownership?.let { own ->
-            require(own.isNotBlank() && own.matches(Regex("^[a-zA-Z0-9_.-]+(:[a-zA-Z0-9_.-]+)?$"))) {
-                "Invalid ownership syntax '$own' in files.rules[$index].ownership; expected 'UID:GID', 'user:group', 'UID', or 'user'"
-            }
-            own
-        }
-        val modificationTime = rule.modificationTime?.let { timeStr ->
-            require(timeStr.isNotBlank()) { "files.rules[$index].modificationTime cannot be blank" }
-            try {
-                parseFilesModificationTime(timeStr)
-            } catch (e: Exception) {
-                throw IllegalArgumentException("Invalid modification time '$timeStr' in files.rules[$index].modificationTime", e)
-            }
-        }
-        FileRule(rule.pattern, permissions, ownership, modificationTime)
-    }
-
-    try {
-        parseFilesModificationTime(files.modificationTime)
-    } catch (e: Exception) {
-        throw IllegalArgumentException("Invalid files.modificationTime '${files.modificationTime}'", e)
-    }
-
-    val filesConfig = JibFilesConfig(
-        modificationTime = files.modificationTime,
-        rules = parsedFileRules,
-    )
-
     val defaultOutputs = OutputPaths(outputDir)
     return JibBuild(
         module = module,
@@ -254,7 +212,7 @@ internal fun JibSettingsValues.toBuild(
             extraDirectories.paths?.map { ExtraDirectory(it.from, it.into, it.includes, it.excludes) },
             defaultExtraDirectory,
         ),
-        files = filesConfig,
+        extraPermissions = extraDirectories.permissions.mapValues { FilePermissions.fromOctalString(it.value) },
         allowInsecureRegistries = allowInsecureRegistries,
         workDir = outputDir,
         applicationCacheDir = moduleCacheDir(outputDir, moduleName),

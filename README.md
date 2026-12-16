@@ -2,7 +2,7 @@
 
 Build a container image for a Kotlin Toolchain JVM application. The plugin supplies compiled classes, resources, dependencies and module defaults to Jib Core. You can build a tarball without installing Docker.
 
-This repository accompanies the KLIP “Ktor on the Kotlin Toolchain”. It contains the [plugin](jib-plugin/), a [sample Ktor app](app/module.yaml) and [design notes](proposals/README.md). The plugin is unpublished. The wrapper pins Kotlin Toolchain 0.12.2 and the version catalog pins Jib Core 0.28.2.
+This repository accompanies the KLIP “Ktor on the Kotlin Toolchain”. It contains the [plugin](jib-plugin/), a [sample Ktor app](app/module.yaml) and [design notes](proposals/README.md). The plugin is unpublished. The wrapper pins Kotlin Toolchain 0.12.2 and the version catalog pins Jib Core 0.28.4.
 
 ## Try the sample
 

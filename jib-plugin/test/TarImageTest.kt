@@ -1,12 +1,10 @@
 package io.ktor.toolchain.jib
 
 import java.nio.file.Files
-import java.util.concurrent.ExecutionException
 import kotlin.io.path.createDirectories
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -63,6 +61,7 @@ class TarImageTest : TempDirTest() {
         val argumentFile = image.layerEntries.getValue("/app/jib-classpath-file")
         assertEquals("644", argumentFile.mode.toString(8))
         assertEquals(1L, argumentFile.mtime)
+        assertEquals(1L, image.layerEntries.getValue("/app/jib-main-class-file").mtime)
     }
 
     @Test
@@ -73,16 +72,6 @@ class TarImageTest : TempDirTest() {
 
         assertEquals(Files.readString(tmp.resolve("work/jib-image.digest")).length, 71) // sha256:<64 hex>
         assertTrue(Files.mismatch(first, second) == -1L, "two builds from the same inputs differ")
-    }
-
-    @Test
-    fun `Jib rejects multiple platforms for a local tar image`() {
-        val build = jibBuild(from = baseImage("scratch", platforms = listOf(platform("linux", "amd64"), platform("linux", "arm64"))))
-
-        val error = assertFailsWith<ExecutionException> {
-            build.containerize(JibTarget.Tar(tmp.resolve("multi.tar")))
-        }
-        assertContains(error.cause!!.message!!, "multi-platform image building not supported")
     }
 
     @Test

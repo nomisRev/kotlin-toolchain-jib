@@ -14,6 +14,7 @@ Run `sh integration-tests/extra-directories.sh` to check explicit mappings, perm
 Run `sh integration-tests/commands.sh` to verify the three registered commands.
 Run `sh integration-tests/load-image.sh` to check the Docker client handoff without a daemon.
 Run `sh integration-tests/jvm-flags.sh` to verify JVM flags appear in the image and the Jib build log.
+Run `sh integration-tests/multi-module.sh` to launch a two-module app from the extracted image with the host JVM and both generated argument files.
 
 To use the plugin, copy `jib-plugin` and the `jib-core` entry of `libs.versions.toml` into a project, list the directory under both `modules` and `plugins` in `project.yaml`, and enable it in the application's `module.yaml` (see [Configuration schema](#configuration-schema)). Tasks receive the module's typed artifacts rather than guessing build output paths.
 

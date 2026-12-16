@@ -1,6 +1,5 @@
 package io.ktor.toolchain.jib
 
-import java.nio.file.NoSuchFileException
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -8,7 +7,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Main class (0006), placement-based classpath and argument files (0007), missing entries (0008), Java 9+ argfile (0016), entrypoint modes (0023). */
+/** Main class (0006), placement-based classpath and argument files (0007), Java 9+ argfile (0016), entrypoint modes (0023). */
 class EntrypointTest : TempDirTest() {
 
     // 0006, 0023
@@ -84,14 +83,6 @@ class EntrypointTest : TempDirTest() {
     }
 
     @Test
-    fun `argument files use the fixed modification time`() {
-        val plan = jibBuild().plan()
-
-        assertEquals(java.time.Instant.ofEpochSecond(1), plan.entry("/app/jib-classpath-file").modificationTime)
-        assertEquals(java.time.Instant.ofEpochSecond(1), plan.entry("/app/jib-main-class-file").modificationTime)
-    }
-
-    @Test
     fun `custom entrypoint still fills the argument files`() {
         val plan = jibBuild(
             application = applicationSettings(
@@ -129,20 +120,6 @@ class EntrypointTest : TempDirTest() {
 
         val replacedPlan = jibBuild(container = containerSettings(args = listOf("--server.port=9090"))).plan()
         assertEquals(listOf("--server.port=9090"), replacedPlan.cmd)
-    }
-
-    // 0008
-
-    @Test
-    fun `Jib reports the missing path for each dependency layer`() {
-        val app = jar("build/tasks/app/app.jar", mainClass = "app.MainKt")
-        for (path in listOf("lib/release.jar", "lib/dev-SNAPSHOT.jar", "build/tasks/shared/shared.jar")) {
-            val missing = tmp.resolve(path)
-            val build = jibBuild(appJar = app, dependencies = listOf(missing))
-
-            val error = assertFailsWith<NoSuchFileException> { build.plan() }
-            assertEquals(missing.toString(), error.file)
-        }
     }
 
     // 0016

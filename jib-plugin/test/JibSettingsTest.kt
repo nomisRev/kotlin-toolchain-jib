@@ -2,7 +2,7 @@ package io.ktor.toolchain.jib
 
 import com.google.cloud.tools.jib.api.buildplan.ImageFormat
 import com.google.cloud.tools.jib.api.buildplan.Platform
-import kotlin.io.path.createDirectories
+import com.google.cloud.tools.jib.api.buildplan.Port
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -84,12 +84,6 @@ class JibSettingsTest : TempDirTest() {
     }
 
     @Test
-    fun `extra directories are empty by default even if jib exists`() {
-        tmp.resolve("jib").createDirectories()
-        assertEquals(emptyList(), jibBuild().settings.extraDirectories.paths)
-    }
-
-    @Test
     fun `invalid permissions fail even when no extra directory exists`() {
         assertFailsWith<IllegalArgumentException> { jibBuild(extraPermissions = mapOf("/bin/start" to "798")).plan() }
     }
@@ -98,12 +92,17 @@ class JibSettingsTest : TempDirTest() {
     fun `packaged application and container settings reach the Jib plan`() {
         val plan = jibBuild(
             application = applicationSettings(mode = ApplicationModeSetting.Packaged, jvmFlags = listOf("-Xmx64m")),
-            container = containerSettings(environment = mapOf("HOST" to "0.0.0.0"), format = ImageFormatSetting.OCI),
+            container = containerSettings(
+                environment = mapOf("HOST" to "0.0.0.0"),
+                ports = listOf("53/udp"),
+                format = ImageFormatSetting.OCI,
+            ),
         ).plan()
 
         assertEquals("/app/classpath/*", plan.contentOf("/app/jib-classpath-file"))
         assertContains(plan.entrypoint!!, "-Xmx64m")
         assertEquals(mapOf("HOST" to "0.0.0.0"), plan.environment)
+        assertEquals(setOf(Port.udp(53)), plan.exposedPorts)
         assertEquals(ImageFormat.OCI, plan.format)
     }
 

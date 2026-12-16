@@ -248,8 +248,8 @@ interface FileRuleSettings {
 @Configurable
 interface ExtraDirectorySettings {
     /**
-     * Directory copied into the image, including empty folders. Selected file symlinks must resolve
-     * within this directory. Directory symlinks become empty directories with a warning.
+     * Directory copied into the image, including empty folders. File symlinks copy their targets
+     * even outside this directory. Directory symlinks become empty directories.
      */
     val from: Path
     val into: String

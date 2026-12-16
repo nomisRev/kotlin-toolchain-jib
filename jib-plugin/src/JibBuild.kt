@@ -17,6 +17,7 @@ import com.google.cloud.tools.jib.api.buildplan.FileEntry
 import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.Platform
 import com.google.cloud.tools.jib.api.buildplan.Port
+import com.google.cloud.tools.jib.filesystem.DirectoryWalker
 import com.google.cloud.tools.jib.frontend.CredentialRetrieverFactory
 import java.io.File
 import java.nio.file.FileSystems
@@ -461,29 +462,12 @@ internal fun ExtraDirectory.toLayer(modificationTime: Instant): FileEntriesLayer
 
     val intoPath = AbsoluteUnixPath.get(into)
     val builder = FileEntriesLayer.builder().setName("extra files")
-    val root = from.toRealPath()
-    Files.walk(from).use { paths ->
-        paths.filter { it != from }.sorted().forEach { path ->
-            val relative = from.relativize(path)
-            val included = includeMatchers.isEmpty() || includeMatchers.any { it.matches(relative) }
-            if (!included || excludeMatchers.any { it.matches(relative) }) return@forEach
-            val source = if (Files.isSymbolicLink(path)) {
-                val resolved = path.toRealPath()
-                if (resolved.isDirectory()) {
-                    println("Warning: symlinked directory '$relative' in extra directory '$from' becomes an empty directory; its contents are not copied")
-                    // Jib only needs a directory for this header. Keep the external target out of the plan.
-                    root
-                } else {
-                    require(resolved.startsWith(root)) {
-                        "File symlink '$relative' points outside extra directory '$from'. Exclude the link or copy the file into the directory."
-                    }
-                    resolved
-                }
-            } else path
-            val target = intoPath.resolve(relative)
-            val default = if (source.isDirectory()) FilePermissions.DEFAULT_FOLDER_PERMISSIONS else FilePermissions.DEFAULT_FILE_PERMISSIONS
-            builder.addEntry(source, target, default, modificationTime)
-        }
+    DirectoryWalker(from).filterRoot().walk { path ->
+        val relative = from.relativize(path)
+        val included = includeMatchers.isEmpty() || includeMatchers.any { it.matches(relative) }
+        if (!included || excludeMatchers.any { it.matches(relative) }) return@walk
+        val default = if (path.isDirectory()) FilePermissions.DEFAULT_FOLDER_PERMISSIONS else FilePermissions.DEFAULT_FILE_PERMISSIONS
+        builder.addEntry(path, intoPath.resolve(relative), default, modificationTime)
     }
     return builder.build()
 }

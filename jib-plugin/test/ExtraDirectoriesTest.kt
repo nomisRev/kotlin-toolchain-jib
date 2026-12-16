@@ -116,20 +116,16 @@ class ExtraDirectoriesTest : TempDirTest() {
     }
 
     @Test
-    fun `selected file links must stay inside the source even through another link`() {
+    fun `Jib copies a linked file even when its target is outside the extra directory`() {
         val dir = tmp.resolve("extra").createDirectories()
-        val outside = tmp.resolve("extra-backup/data.txt").write("outside")
-        val direct = Files.createSymbolicLink(dir.resolve("direct"), dir.relativize(outside))
-        Files.createSymbolicLink(dir.resolve("chain"), direct.fileName)
+        val outside = tmp.resolve("data.txt").write("outside")
+        Files.createSymbolicLink(dir.resolve("link.txt"), dir.relativize(outside))
+        val tar = tmp.resolve("image.tar")
 
-        for (name in listOf("direct", "chain")) {
-            val error = assertFailsWith<IllegalArgumentException> {
-                ExtraDirectory(dir, includes = listOf(name)).toLayer(time)
-            }
-            assertContains(error.message!!, name)
-            assertContains(error.message!!, "outside")
-        }
-        assertTrue(ExtraDirectory(dir, excludes = listOf("*")).toLayer(time).entries.isEmpty())
+        jibBuild(extraDirectories = listOf(ExtraDirectory(dir))).containerize(JibTarget.Tar(tar))
+
+        val entry = ImageTar.read(tar).layerEntries.getValue("/link.txt")
+        assertEquals("outside", entry.content.decodeToString())
     }
 
     @Test

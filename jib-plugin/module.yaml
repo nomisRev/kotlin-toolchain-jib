@@ -5,3 +5,5 @@ pluginInfo:
 
 dependencies:
   - $libs.jib.core: exported
+  # DirectoryWalker.walk returns ImmutableList. Jib Core supplies Guava at runtime.
+  - com.google.guava:guava:32.1.2-jre: compile-only

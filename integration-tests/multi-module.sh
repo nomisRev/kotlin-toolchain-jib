@@ -19,8 +19,17 @@ fun main() {
 }
 KT
 
-./kotlin do buildImage > build.log 2>&1 || { cat build.log; exit 1; }
+build_image() {
+    ./kotlin do buildImage > build.log 2>&1 || { cat build.log; exit 1; }
+}
+
+# Rebuild the sibling JAR and image from scratch, including Jib's application cache.
 image=build/tasks/_app_buildImage@jib-plugin/jib-image.tar
+build_image
+mv build first-build
+build_image
+cmp "first-build/${image#build/}" "$image"
+
 mkdir root
 tar -tf "$image" | grep '\.tar\.gz$' > layers
 while read -r layer; do

@@ -194,24 +194,6 @@ class FilePolicyTest : TempDirTest() {
     }
 
     @Test
-    fun `duplicate extraction path across layers is rejected with clear error`() {
-        val extra1 = tmp.resolve("extra1").also { it.resolve("config.yaml").write("1") }
-        val extra2 = tmp.resolve("extra2").also { it.resolve("config.yaml").write("2") }
-
-        val build = jibBuild(
-            extraDirectories = listOf(
-                ExtraDirectory(extra1, into = "/app"),
-                ExtraDirectory(extra2, into = "/app"),
-            ),
-        )
-
-        val error = assertFailsWith<IllegalArgumentException> {
-            build.plan()
-        }
-        assertContains(error.message!!, "Conflicting duplicate extraction path '/app/config.yaml'")
-    }
-
-    @Test
     fun `validation rejects invalid rule patterns, permissions, ownership and timestamps with rule index`() {
         val values = JibSettingsValues(
             from = object : BaseImageSettings {

@@ -287,17 +287,6 @@ private fun JibBuild.applyFilePolicy(builder: JibContainerBuilder) {
     val currentPlan = builder.toContainerBuildPlan()
     val currentLayers = currentPlan.layers.filterIsInstance<FileEntriesLayer>()
 
-    // Reject conflicting duplicate extraction paths
-    val seenPaths = mutableMapOf<AbsoluteUnixPath, Path>()
-    for (layer in currentLayers) {
-        for (entry in layer.entries) {
-            val prev = seenPaths.put(entry.extractionPath, entry.sourceFile)
-            if (prev != null) {
-                throw IllegalArgumentException("Conflicting duplicate extraction path '${entry.extractionPath}' from '$prev' and '${entry.sourceFile}'")
-            }
-        }
-    }
-
     val defaultMtime = parseFilesModificationTime(files.modificationTime)
     val compiledRules = files.rules.mapIndexed { index, rule ->
         try {

@@ -16,6 +16,20 @@ import kotlin.test.assertTrue
 class TarImageTest : TempDirTest() {
 
     @Test
+    fun `extra directories can contribute files to the same image directory`() {
+        val first = tmp.resolve("first").also { it.resolve("etc/a").write("one") }
+        val second = tmp.resolve("second").also { it.resolve("etc/b").write("two") }
+        val build = jibBuild(extraDirectories = listOf(ExtraDirectory(first), ExtraDirectory(second)))
+        val tar = tmp.resolve("image.tar")
+
+        build.containerize(JibTarget.Tar(tar))
+
+        val entries = ImageTar.read(tar).layerEntries
+        assertEquals("one", entries.getValue("/etc/a").content.decodeToString())
+        assertEquals("two", entries.getValue("/etc/b").content.decodeToString())
+    }
+
+    @Test
     fun `colliding JARs, argument files and extra directories land in the tar as planned`() {
         val a = jar("a/common-1.0.jar", entries = mapOf("a/A.class" to ByteArray(3)))
         val b = jar("b/common-1.0.jar", entries = mapOf("b/B.class" to ByteArray(40)))

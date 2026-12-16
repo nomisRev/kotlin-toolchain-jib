@@ -26,7 +26,6 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.jar.Attributes
 import java.util.jar.JarFile
-import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isExecutable
 import kotlin.io.path.isRegularFile
@@ -203,7 +202,7 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
     val appRoot = AbsoluteUnixPath.get(application.root)
 
     // Layer like the Jib Gradle plugin: dependencies, snapshot dependencies, project dependencies, then the module.
-    val dependencies = runtimeDependencies()
+    val dependencies = module.runtimeClasspath.filter { it != module.jar }
     // Outputs of other modules live in the build directory next to the module JAR (`build/tasks/<task>/<jar>`).
     val buildDir = module.jar.parent.parent.parent
     val (projectDependencies, externalDependencies) = dependencies.partition { it.startsWith(buildDir) }
@@ -253,23 +252,6 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
         if (platforms.isNotEmpty()) setPlatforms(platforms.map { (os, architecture) -> Platform(architecture, os) }.toSet())
         extraDirectories.forEach { addFileEntriesLayer(it.toLayer(extraPermissions)) }
     }
-}
-
-/**
- * Runtime dependencies of the module, without its own JAR. Every entry must exist: an image without it fails at runtime.
- * Unlike the Jib Gradle plugin, which silently drops missing files. The Toolchain lists only existing JARs, local modules included.
- */
-private fun JibBuild.runtimeDependencies(): List<Path> {
-    val entries = module.runtimeClasspath.filter { it != module.jar }
-    val missing = entries.filterNot { it.exists() }
-    require(missing.isEmpty()) {
-        buildString {
-            appendLine("The runtime classpath of the module references files that do not exist:")
-            missing.forEach { appendLine("  - $it") }
-            append("The image would fail at runtime with missing classes. Rebuild with './kotlin build'; if this persists, report it as a Toolchain issue.")
-        }
-    }
-    return entries
 }
 
 /** `null` when there is none, which is fine for a custom entrypoint; only the default `java` entrypoint requires one. */

@@ -1,5 +1,6 @@
 package io.ktor.toolchain.jib
 
+import java.nio.file.NoSuchFileException
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -133,12 +134,15 @@ class EntrypointTest : TempDirTest() {
     // 0008
 
     @Test
-    fun `a missing runtime classpath entry fails and names the path`() {
-        val missing = tmp.resolve("nope/missing.jar")
-        val error = assertFailsWith<IllegalArgumentException> { jibBuild(dependencies = listOf(missing)).plan() }
+    fun `Jib reports the missing path for each dependency layer`() {
+        val app = jar("build/tasks/app/app.jar", mainClass = "app.MainKt")
+        for (path in listOf("lib/release.jar", "lib/dev-SNAPSHOT.jar", "build/tasks/shared/shared.jar")) {
+            val missing = tmp.resolve(path)
+            val build = jibBuild(appJar = app, dependencies = listOf(missing))
 
-        assertContains(error.message!!, missing.toString())
-        assertContains(error.message!!, "fail at runtime")
+            val error = assertFailsWith<NoSuchFileException> { build.plan() }
+            assertEquals(missing.toString(), error.file)
+        }
     }
 
     // 0016

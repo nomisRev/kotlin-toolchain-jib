@@ -124,4 +124,6 @@ Jib tries these in order, for pulling `from` and pushing `to`:
 3. Built-in helpers: `docker-credential-gcr` for `gcr.io`, `docker-credential-ecr-login` for AWS ECR, when installed.
 4. Google Application Default Credentials, for `gcr.io` and `*.docker.pkg.dev`.
 
+For `credHelper.helper`, use a suffix such as `desktop`, the full name `docker-credential-desktop`, or an absolute path. Jib looks up the executable when it requests credentials. A missing explicit helper fails at that point. Builds that never need it can proceed.
+
 A registry over plain HTTP, such as `localhost:5000` from `docker run -p 5000:5000 registry:2`, needs `allowInsecureRegistries: true`.

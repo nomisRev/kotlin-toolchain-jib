@@ -95,7 +95,7 @@ interface AuthSettings {
 
 @Configurable
 interface CredHelperSettings {
-    /** The credential helper suffix (`desktop` for `docker-credential-desktop`) or an absolute path to it. */
+    /** A credential helper suffix (`desktop`), full name (`docker-credential-desktop`) or absolute path. */
     val helper: String
 
     /** Environment variables passed to the credential helper. */

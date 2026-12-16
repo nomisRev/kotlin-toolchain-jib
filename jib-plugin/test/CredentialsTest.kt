@@ -1,8 +1,9 @@
 package io.ktor.toolchain.jib
 
 import com.google.cloud.tools.jib.api.ImageReference
+import com.google.cloud.tools.jib.frontend.CredentialRetrieverFactory
+import com.google.cloud.tools.jib.registry.credentials.CredentialHelperNotFoundException
 import java.nio.file.Path
-import kotlin.io.path.setPosixFilePermissions
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -58,19 +59,29 @@ class CredentialsTest : TempDirTest() {
     }
 
     @Test
-    fun `a missing credential helper fails before any network access`() {
-        val error = assertFailsWith<IllegalArgumentException> { credHelperExecutable("does-not-exist-0015", image) }
-        assertContains(error.message!!, "Credential helper 'docker-credential-does-not-exist-0015'")
-        assertContains(error.message!!, "Remove 'credHelper'")
+    fun `a scratch build does not need the configured pull helper installed`() {
+        val credentials = RegistryCredentials(credHelper = tmp.resolve("missing-helper").toString())
+        val build = jibBuild().copy(from = JibImage("scratch", credentials))
+
+        build.containerize(JibTarget.Tar(tmp.resolve("image.tar")))
     }
 
     @Test
-    fun `a credential helper given as a path is used as is when executable`() {
-        val helper = tmp.resolve("docker-credential-fake").write("#!/bin/sh\n")
-        helper.setPosixFilePermissions(java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"))
+    fun `Jib reports a missing helper only when retrieving credentials`() {
+        val path = tmp.resolve("missing-helper").toString()
+        val helper = assertIs<ExplicitCredential.Helper>(RegistryCredentials(credHelper = path).resolve(image))
+        assertEquals(path, helper.executable)
+        val retriever = CredentialRetrieverFactory.forImage(image) {}.dockerCredentialHelper(helper.executable)
 
-        assertEquals(helper.toString(), credHelperExecutable(helper.toString(), image))
-        assertFailsWith<IllegalArgumentException> { credHelperExecutable(tmp.resolve("absent").toString(), image) }
+        val error = assertFailsWith<CredentialHelperNotFoundException> { retriever.retrieve() }
+        assertContains(error.message!!, path)
+    }
+
+    @Test
+    fun `a helper suffix and full name select the same executable`() {
+        val expected = ExplicitCredential.Helper("docker-credential-desktop")
+        assertEquals(expected, RegistryCredentials(credHelper = "desktop").resolve(image))
+        assertEquals(expected, RegistryCredentials(credHelper = "docker-credential-desktop").resolve(image))
     }
 
     @Test

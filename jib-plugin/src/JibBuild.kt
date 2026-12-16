@@ -18,7 +18,6 @@ import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.Platform
 import com.google.cloud.tools.jib.filesystem.DirectoryWalker
 import com.google.cloud.tools.jib.frontend.CredentialRetrieverFactory
-import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -27,7 +26,6 @@ import java.time.format.DateTimeFormatter
 import java.util.jar.Attributes
 import java.util.jar.JarFile
 import kotlin.io.path.isDirectory
-import kotlin.io.path.isExecutable
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
 import kotlin.io.path.writeText
@@ -364,26 +362,13 @@ internal fun RegistryCredentials.resolve(image: ImageReference, getenv: (String)
                 ?: error("Host environment variable '$passwordFromHost' (password for $image) is not set")
             ExplicitCredential.Known(Credential.from(username, password))
         }
-        credHelper != null -> ExplicitCredential.Helper(credHelperExecutable(credHelper, image))
+        credHelper != null -> ExplicitCredential.Helper(credHelperExecutable(credHelper))
         else -> null
     }
 }
 
-/** Like the Jib plugins: a path or full name is used as is, a suffix such as `desktop` is expanded. Fails early if missing. */
-internal fun credHelperExecutable(helper: String, image: ImageReference): String {
-    val name = if ('/' in helper || helper.startsWith("docker-credential-")) helper else "docker-credential-$helper"
-    val found = if ('/' in name) Path.of(name).isExecutable() else onPath(name)
-    require(found) {
-        "Credential helper '$name' (for $image) was not found. Remove 'credHelper' to use the credentials from `docker login`, " +
-            "or install the helper."
-    }
-    return name
-}
-
-private fun onPath(executable: String): Boolean =
-    System.getenv("PATH").orEmpty().split(File.pathSeparator).any { dir ->
-        Path.of(dir, executable).isExecutable() || Path.of(dir, "$executable.exe").isExecutable()
-    }
+private fun credHelperExecutable(helper: String): String =
+    if (helper.startsWith("docker-credential-") || Path.of(helper).parent != null) helper else "docker-credential-$helper"
 
 /** `$DOCKER_CONFIG/config.json` when set, as the Docker CLI does; otherwise Jib's default (`~/.docker/config.json`). */
 internal fun dockerConfigFile(getenv: (String) -> String? = System::getenv): Path? = getenv("DOCKER_CONFIG")?.takeIf { it.isNotBlank() }?.let { Path.of(it, "config.json") }

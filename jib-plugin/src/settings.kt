@@ -158,7 +158,7 @@ interface ContainerSettings {
     val environment: Map<String, String>
         get() = emptyMap()
 
-    /** Exposed ports (1–65535) or inclusive ascending ranges. TCP is the default. Example entries include 8080 and 1000-1003/udp. */
+    /** Jib port specifications such as `8080` or `1000-1003/udp`. Use lowercase protocols and no whitespace. TCP is the default. */
     val ports: List<String>
         get() = emptyList()
 

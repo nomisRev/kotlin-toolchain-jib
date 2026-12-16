@@ -9,13 +9,13 @@ import com.google.cloud.tools.jib.api.JavaContainerBuilder
 import com.google.cloud.tools.jib.api.JibContainer
 import com.google.cloud.tools.jib.api.JibContainerBuilder
 import com.google.cloud.tools.jib.api.LogEvent
+import com.google.cloud.tools.jib.api.Ports
 import com.google.cloud.tools.jib.api.RegistryImage
 import com.google.cloud.tools.jib.api.TarImage
 import com.google.cloud.tools.jib.api.buildplan.AbsoluteUnixPath
 import com.google.cloud.tools.jib.api.buildplan.FileEntriesLayer
 import com.google.cloud.tools.jib.api.buildplan.FilePermissions
 import com.google.cloud.tools.jib.api.buildplan.Platform
-import com.google.cloud.tools.jib.api.buildplan.Port
 import com.google.cloud.tools.jib.filesystem.DirectoryWalker
 import com.google.cloud.tools.jib.frontend.CredentialRetrieverFactory
 import java.io.File
@@ -200,7 +200,6 @@ fun JibBuild.containerize(target: JibTarget): JibContainer {
 }
 
 internal fun JibBuild.containerBuilder(): JibContainerBuilder {
-    val exposedPorts = parsePorts(container.ports)
     val appRoot = AbsoluteUnixPath.get(application.root)
 
     // Layer like the Jib Gradle plugin: dependencies, snapshot dependencies, project dependencies, then the module.
@@ -244,7 +243,7 @@ internal fun JibBuild.containerBuilder(): JibContainerBuilder {
         addFileEntriesLayer(jvmArgFilesLayer(appRoot, classpath, mainClass))
         container.args?.let { setProgramArguments(it) }
         setEnvironment(container.environment)
-        setExposedPorts(exposedPorts)
+        setExposedPorts(Ports.parse(container.ports))
         setVolumes(container.volumes.map(AbsoluteUnixPath::get).toSet())
         setLabels(container.labels)
         setUser(container.user)
@@ -359,26 +358,6 @@ internal fun ExtraDirectory.toLayer(permissions: Map<String, FilePermissions> = 
         if (mode == null) builder.addEntry(path, target) else builder.addEntry(path, target, mode)
     }
     return builder.build()
-}
-
-private val PORT_SPEC = Regex("""([0-9]+)(?:\s*-\s*([0-9]+))?\s*(?:/(tcp|udp))?""", RegexOption.IGNORE_CASE)
-
-private fun parsePorts(specs: List<String>): Set<Port> = buildSet {
-    specs.forEachIndexed { index, spec ->
-        val field = "container.ports[$index] '$spec'"
-        val match = requireNotNull(PORT_SPEC.matchEntire(spec.trim())) {
-            "Invalid $field. Expected a port or range with optional /tcp or /udp, e.g. 8080 or 1000-1003/udp."
-        }
-        val (start, end, protocol) = match.destructured
-        val first = start.toIntOrNull()
-        val last = end.ifEmpty { start }.toIntOrNull()
-        require(first != null && first in 1..65535 && last != null && last in 1..65535) {
-            "Invalid $field. Port numbers must be between 1 and 65535."
-        }
-        require(first <= last) { "Invalid $field. The end of a port range must be at least its start." }
-        val udp = protocol.equals("udp", ignoreCase = true)
-        for (port in first..last) add(if (udp) Port.udp(port) else Port.tcp(port))
-    }
 }
 
 private fun parseCreationTime(value: String): Instant = when (value) {

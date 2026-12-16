@@ -55,7 +55,7 @@ The `jib-plugin` settings configure image creation: `from`, `to`, `application`,
 - `extraDirectories.permissions` maps absolute image paths or globs to quoted three-digit octal modes. Exact paths take priority, then the first matching glob wins. Jib defaults to `644` for files and `755` for directories. A directory mode applies only to its own entry. Globs use the host filesystem's Java syntax, as do `includes` and `excludes`. Those two filters match paths relative to the source directory.
 - `outputPaths` configures `buildImage` only. Set `tar`, `digest`, `imageId`, or `imageJson` relative to the module directory. Unset paths default to the task output directory. `loadImage` and `publishImage` each write metadata in their own task output directory.
 - `container`: runtime container configuration including arguments (`args`), entrypoint (`mode: generated | inherit | custom`), environment, exposed ports, volumes, labels, user, working directory, and format (`docker` or `oci`).
-- `container.ports` exposes image ports from 1 through 65535. Use a single port or an inclusive ascending range, optionally followed by `/tcp` (default) or `/udp`. For example, `["8080", "5300-5302/udp"]` exposes one TCP port and three UDP ports. Use `docker run -p` to map host ports.
+- `container.ports` exposes image ports from 1 through 65535. Jib accepts a single port or an inclusive ascending range, optionally followed by `/tcp` (default) or `/udp`. Use lowercase protocols and omit whitespace within each quoted entry. For example, `["8080", "5300-5302/udp"]` exposes one TCP port and three UDP ports. Use `docker run -p` to map host ports.
 - `dockerClient.executable` and `dockerClient.environment` configure the client Jib uses for `loadImage`.
 
 ```yaml

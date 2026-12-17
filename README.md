@@ -21,7 +21,30 @@ To start the sample locally, load the image and map the HTTP port.
 docker run --rm -p 8080:8080 ghcr.io/my-org/my-app:1.0.0
 ```
 
+Open http://localhost:8080 to see `Hello from Ktor!`. `loadImage` uses the registry host only as part of the image name and doesn't contact that registry. The sample image is `linux/amd64`, so Docker prints a platform warning and emulates it on ARM machines.
+
 **Before publishing**, replace `to.image` in [app/module.yaml](app/module.yaml) with a repository you control. Only `publishImage` resolves push credentials. All three commands may need credentials to pull a private base image.
+
+To try publishing without a remote registry, start a local one.
+
+```sh
+docker run -d --name jib-registry -p 127.0.0.1:5001:5000 registry:2
+```
+
+Then change these settings under `plugins.jib-plugin` in `app/module.yaml`. The registry uses plain HTTP, so it needs `allowInsecureRegistries`.
+
+```yaml
+to:
+  image: localhost:5001/my-app
+allowInsecureRegistries: true
+```
+
+Publish the image and list its tags.
+
+```sh
+./kotlin do publishImage
+curl http://localhost:5001/v2/my-app/tags/list
+```
 
 Jib logs the container entrypoint during the build. The plugin then prints the digest and a suggested next step. For a tarball this is a `docker load` command. After `loadImage` it suggests a `run --rm` command using the configured Docker client. After a push it prints `<image>@<digest>`.
 
@@ -140,7 +163,7 @@ Jib tries the following sources in order when pulling from `from` or pushing to 
 
 For `credHelper.helper`, use a suffix such as `desktop`, the full name `docker-credential-desktop`, or an absolute path. Jib looks up the executable when it requests credentials. A missing explicit helper fails at that point. Builds that never need it can proceed.
 
-A registry over plain HTTP, such as `localhost:5000` from `docker run -p 5000:5000 registry:2`, needs `allowInsecureRegistries: true`.
+A registry over plain HTTP, such as the [local registry example](#try-the-sample), needs `allowInsecureRegistries: true`. The example uses port 5001 because AirPlay Receiver often occupies port 5000 on macOS.
 
 ## Testing
 
